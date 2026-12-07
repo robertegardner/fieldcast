@@ -4,10 +4,12 @@ services:
     container_name: fieldcast
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      - "${HOST_PORT:-3000}:3000"
     env_file:
       - path: .env
         required: false
+    environment:
+      - PORT=3000
     volumes:
       - ./data:/app/data
     # Uncomment network_mode: host if you need mDNS (.local) or LAN broadcast discovery

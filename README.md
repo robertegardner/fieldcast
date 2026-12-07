@@ -22,22 +22,32 @@
 
 ## Quick Start
 
-### Option 1: Docker Compose (Recommended for Homelab)
+### Option 1: One-Command Lab Installer (Recommended — Auto-Detects Free Port)
+
+```bash
+./deploy-lab.sh
+```
+
+If port `3000` is already in use on your server, `./deploy-lab.sh` automatically finds the next available port (e.g. `3001`), saves `HOST_PORT` in `.env`, and prints the exact Web UI and Chromebook APK URLs.
+
+### Option 2: Manual Docker Compose
 
 ```bash
 cp .env.example .env
-# Optional: edit .env, or configure servers directly in the web UI -> "Tuners & Lab"
+# Optional: set HOST_PORT in .env if 3000 is taken (default: 3000)
 docker compose up -d --build
 ```
 
-Open `http://<your-lab-ip>:3000`.
+Open `http://<your-lab-ip>:<port>` (default `3000`).
 
-### Option 2: Node.js (v20+)
+### Option 3: Node.js (v20+)
 
 ```bash
 npm install
 npm start
 ```
+
+When run directly with Node.js, FieldCast also automatically increments from `PORT` (default `3000`) to the next available port if it is already in use.
 
 ## Connecting Your Lab Tuners
 
