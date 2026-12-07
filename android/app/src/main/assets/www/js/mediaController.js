@@ -1,0 +1,855 @@
+/**
+ * FieldCast Local Media, Tuner & Dual-Direction Sync Engine
+ * Supports:
+ *   - Jellyfin Live TV (HLS Video & Audio-Only)
+ *   - Plex Live TV / DVR (HLS Video & Audio-Only)
+ *   - HDHomeRun Direct Tuners & M3U Playlists
+ *   - Direct HLS / Icecast / Live Radio URLs
+ *   - Dual-Direction Sync Offset (-30s to +45s):
+ *       Positive (+1s..+45s): delays ESPN graphical data feed (no spoilers when HLS lags!)
+ *       Negative (-30s..-1s): delays local audio via Web Audio API DelayNode (when OTA is ahead!)
+ */
+
+window.MediaController = (function () {
+  let hlsInstance = null;
+  let activeSourceTab = 'jellyfin';
+  let channelsBySource = { jellyfin: [], plex: [], hdhomerun: [], m3u: [], presets: [] };
+  let sourceMeta = {};
+  let networkBindings = {};
+  let currentGameBroadcasts = [];
+  let currentChannel = null;
+  let audioOnlyMode = false;
+  let isPip = false;
+  let syncOffsetSec = 0;
+  let onSyncChangeCb = null;
+  let toastCb = () => {};
+
+  // Web Audio API Delay + Live Spectrum Visualizer
+  let audioCtx = null;
+  let mediaSourceNodes = new WeakMap();
+  let delayNode = null;
+  let analyserNode = null;
+  let waveRafId = null;
+  let testToneInterval = null;
+
+  const els = {};
+
+  function init({ onSyncChange, showToast }) {
+    onSyncChangeCb = onSyncChange || (() => {});
+    toastCb = showToast || (() => {});
+
+    els.mediaPanel = document.getElementById('mediaPanel');
+    els.mediaDockAnchor = document.getElementById('mediaDockAnchor');
+    els.mediaDragHandle = document.getElementById('mediaDragHandle');
+    els.mediaViewport = document.getElementById('mediaViewport');
+    els.video = document.getElementById('mediaVideo');
+    els.audio = document.getElementById('mediaAudio');
+    els.audioOverlay = document.getElementById('audioVisualizerOverlay');
+    els.audioChannelName = document.getElementById('audioChannelName');
+    els.audioChannelSub = document.getElementById('audioChannelSub');
+    els.waveCanvas = document.getElementById('audioWaveCanvas');
+    els.emptyOverlay = document.getElementById('mediaEmptyOverlay');
+    els.statusDot = document.getElementById('mediaStatusDot');
+    els.activeBadge = document.getElementById('mediaActiveBadge');
+
+    els.toggleAudioOnlyBtn = document.getElementById('toggleAudioOnlyBtn');
+    els.togglePipBtn = document.getElementById('togglePipBtn');
+    els.stopMediaBtn = document.getElementById('stopMediaBtn');
+    els.channelList = document.getElementById('channelList');
+    els.directUrlPane = document.getElementById('directUrlPane');
+    els.directInput = document.getElementById('directStreamInput');
+    els.directAudioCheck = document.getElementById('directAudioCheckbox');
+    els.presetList = document.getElementById('presetList');
+
+    els.syncSlider = document.getElementById('syncOffsetSlider');
+    els.syncReadout = document.getElementById('syncReadout');
+    els.syncHintText = document.getElementById('syncHintText');
+    els.headerSyncChip = document.getElementById('headerSyncChip');
+    els.headerSyncText = document.getElementById('headerSyncText');
+
+    // Settings modal elements
+    els.settingsModal = document.getElementById('settingsModal');
+    els.cfgJellyfinUrl = document.getElementById('cfgJellyfinUrl');
+    els.cfgJellyfinKey = document.getElementById('cfgJellyfinKey');
+    els.cfgJellyfinUser = document.getElementById('cfgJellyfinUser');
+    els.cfgPlexUrl = document.getElementById('cfgPlexUrl');
+    els.cfgPlexToken = document.getElementById('cfgPlexToken');
+    els.cfgHdhrUrl = document.getElementById('cfgHdhrUrl');
+    els.cfgM3uUrl = document.getElementById('cfgM3uUrl');
+    els.saveFeedback = document.getElementById('saveFeedback');
+
+    bindEvents();
+    initDraggablePip();
+    loadChannels();
+  }
+
+  function bindEvents() {
+    // Source tabs
+    document.querySelectorAll('.source-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        activeSourceTab = btn.dataset.source;
+        document.querySelectorAll('.source-tab').forEach(b => b.classList.toggle('active', b === btn));
+        renderChannelPicker();
+      });
+    });
+
+    // Empty state shortcuts
+    document.getElementById('emptyConfigureBtn')?.addEventListener('click', openSettingsModal);
+    document.getElementById('emptyDirectBtn')?.addEventListener('click', () => {
+      activeSourceTab = 'direct';
+      document.querySelectorAll('.source-tab').forEach(b => b.classList.toggle('active', b.dataset.source === 'direct'));
+      renderChannelPicker();
+      els.directInput?.focus();
+    });
+
+    // Direct URL play / preset / test tone
+    document.getElementById('playDirectBtn')?.addEventListener('click', () => {
+      const url = els.directInput.value.trim();
+      if (!url) return toastCb('Paste an HLS (.m3u8) or live audio stream URL first.');
+      const isAudio = els.directAudioCheck.checked;
+      tuneChannel({
+        id: 'direct-custom',
+        source: 'direct',
+        name: url.replace(/^https?:\/\//, '').slice(0, 28),
+        streamUrl: url,
+        mediaType: isAudio ? 'audio' : 'video'
+      }, isAudio ? 'audio' : (audioOnlyMode ? 'audio' : 'video'));
+    });
+
+    document.getElementById('savePresetBtn')?.addEventListener('click', saveDirectPreset);
+    document.getElementById('testToneBtn')?.addEventListener('click', toggleTestSyncTone);
+
+    // Media header buttons
+    els.toggleAudioOnlyBtn.addEventListener('click', () => {
+      setAudioOnlyMode(!audioOnlyMode);
+      if (currentChannel) {
+        tuneChannel(currentChannel, audioOnlyMode ? 'audio' : 'video');
+      }
+    });
+
+    els.togglePipBtn.addEventListener('click', () => setPipMode(!isPip));
+    els.stopMediaBtn.addEventListener('click', stopPlayback);
+
+    // Sync slider & nudge buttons
+    els.syncSlider.addEventListener('input', () => setSyncOffset(Number(els.syncSlider.value)));
+    document.querySelectorAll('.nudge-btn[data-nudge]').forEach(btn => {
+      btn.addEventListener('click', () => setSyncOffset(syncOffsetSec + Number(btn.dataset.nudge)));
+    });
+    document.getElementById('syncResetBtn')?.addEventListener('click', () => setSyncOffset(0));
+
+    // Settings modal controls
+    document.getElementById('openTunersBtn')?.addEventListener('click', openSettingsModal);
+    document.getElementById('closeSettingsBtn')?.addEventListener('click', closeSettingsModal);
+    document.getElementById('cancelSettingsBtn')?.addEventListener('click', closeSettingsModal);
+    document.getElementById('saveSettingsBtn')?.addEventListener('click', saveSettings);
+    els.settingsModal?.addEventListener('click', (e) => {
+      if (e.target === els.settingsModal) closeSettingsModal();
+    });
+
+    document.querySelectorAll('.test-conn-btn').forEach(btn => {
+      btn.addEventListener('click', () => testConnection(btn.dataset.test));
+    });
+
+    // RedZone pop media button
+    document.getElementById('rzPopMediaBtn')?.addEventListener('click', () => {
+      setPipMode(true);
+    });
+
+    // Chromebook Android APK native bridge controls
+    if (window.FieldCastAndroid) {
+      const section = document.getElementById('androidEngineSection');
+      const remoteInput = document.getElementById('cfgRemoteServerUrl');
+      const keepOnCheck = document.getElementById('cfgKeepScreenOn');
+      const badge = document.getElementById('androidModeBadge');
+
+      section?.classList.remove('hidden');
+      try {
+        const currentRemote = window.FieldCastAndroid.getRemoteServerUrl() || '';
+        if (remoteInput) remoteInput.value = currentRemote;
+        if (badge) badge.textContent = currentRemote ? 'REMOTE LAB' : 'STANDALONE';
+        if (keepOnCheck) keepOnCheck.checked = Boolean(window.FieldCastAndroid.getKeepScreenOn());
+      } catch {
+        // Ignore bridge init error
+      }
+
+      keepOnCheck?.addEventListener('change', () => {
+        try {
+          window.FieldCastAndroid.setKeepScreenOn(Boolean(keepOnCheck.checked));
+          toastCb(keepOnCheck.checked ? 'Screen will stay awake during games.' : 'Normal screen sleep restored.');
+        } catch {}
+      });
+
+      document.getElementById('applyRemoteServerBtn')?.addEventListener('click', () => {
+        const url = (remoteInput?.value || '').trim();
+        try {
+          window.FieldCastAndroid.setRemoteServerUrl(url);
+        } catch (err) {
+          toastCb(`Failed switching server: ${err.message}`);
+        }
+      });
+
+      document.getElementById('useStandaloneBtn')?.addEventListener('click', () => {
+        if (remoteInput) remoteInput.value = '';
+        try {
+          window.FieldCastAndroid.setRemoteServerUrl('');
+        } catch {}
+      });
+    }
+  }
+
+  function ensureWebAudioGraph(mediaElement) {
+    try {
+      if (!audioCtx) {
+        const AudioContextCls = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextCls) return;
+        audioCtx = new AudioContextCls();
+        // Support up to 30 seconds of live local audio delay
+        delayNode = audioCtx.createDelay(30.0);
+        delayNode.delayTime.value = Math.max(0, -syncOffsetSec);
+        analyserNode = audioCtx.createAnalyser();
+        analyserNode.fftSize = 64;
+        delayNode.connect(analyserNode);
+        analyserNode.connect(audioCtx.destination);
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      if (mediaElement && !mediaSourceNodes.has(mediaElement)) {
+        const src = audioCtx.createMediaElementSource(mediaElement);
+        src.connect(delayNode);
+        mediaSourceNodes.set(mediaElement, src);
+      }
+      startWaveformLoop();
+    } catch (err) {
+      console.warn('[MediaController] Web Audio setup skipped:', err.message);
+    }
+  }
+
+  function setSyncOffset(val) {
+    const clamped = Math.max(-30, Math.min(45, Math.round(val)));
+    syncOffsetSec = clamped;
+    els.syncSlider.value = String(clamped);
+
+    if (clamped === 0) {
+      els.syncReadout.textContent = '0s (Real-Time)';
+      els.syncHintText.textContent = '← Delay local audio (OTA ahead)  |  Delay graphics (HLS behind) →';
+      els.headerSyncChip.classList.add('hidden');
+    } else if (clamped > 0) {
+      els.syncReadout.textContent = `Graphics +${clamped}s delayed`;
+      els.syncHintText.textContent = `Holding ESPN field & scorebug ${clamped}s to match delayed Plex/Jellyfin transcode`;
+      els.headerSyncChip.classList.remove('hidden');
+      els.headerSyncText.textContent = `DATA -${clamped}s`;
+    } else {
+      const audioLag = Math.abs(clamped);
+      els.syncReadout.textContent = `Audio +${audioLag}s delayed`;
+      els.syncHintText.textContent = `Delaying local tuner/radio audio by ${audioLag}s via Web Audio buffer`;
+      els.headerSyncChip.classList.remove('hidden');
+      els.headerSyncText.textContent = `AUDIO -${audioLag}s`;
+    }
+
+    // Apply Web Audio delay when offset is negative (local OTA/radio is ahead of ESPN)
+    if (delayNode && audioCtx) {
+      const targetDelay = clamped < 0 ? Math.min(30, Math.abs(clamped)) : 0;
+      delayNode.delayTime.setTargetAtTime(targetDelay, audioCtx.currentTime, 0.08);
+    }
+
+    onSyncChangeCb(clamped);
+  }
+
+  function getDataDelaySec() {
+    return syncOffsetSec > 0 ? syncOffsetSec : 0;
+  }
+
+  function setAudioOnlyMode(enabled) {
+    audioOnlyMode = Boolean(enabled);
+    els.toggleAudioOnlyBtn.classList.toggle('active', audioOnlyMode);
+    els.mediaViewport.classList.toggle('audio-only-mode', audioOnlyMode);
+    els.audioOverlay.classList.toggle('hidden', !audioOnlyMode);
+    if (audioOnlyMode) {
+      els.emptyOverlay.classList.add('hidden');
+      startWaveformLoop();
+    } else if (!currentChannel) {
+      els.emptyOverlay.classList.remove('hidden');
+    }
+  }
+
+  function setPipMode(enabled) {
+    isPip = Boolean(enabled);
+    els.togglePipBtn.textContent = isPip ? 'Dock' : 'Pop Out';
+    els.togglePipBtn.classList.toggle('active', isPip);
+
+    if (isPip) {
+      document.body.appendChild(els.mediaPanel);
+      els.mediaPanel.classList.add('is-pip');
+    } else {
+      els.mediaPanel.classList.remove('is-pip');
+      els.mediaPanel.style.left = '';
+      els.mediaPanel.style.top = '';
+      els.mediaPanel.style.right = '';
+      els.mediaPanel.style.bottom = '';
+      els.mediaPanel.style.width = '';
+      els.mediaPanel.style.height = '';
+      els.mediaDockAnchor.appendChild(els.mediaPanel);
+    }
+  }
+
+  function initDraggablePip() {
+    let dragging = false;
+    let offsetX = 0;
+    let offsetY = 0;
+
+    els.mediaDragHandle.addEventListener('mousedown', (e) => {
+      if (!isPip || e.target.closest('button')) return;
+      dragging = true;
+      const rect = els.mediaPanel.getBoundingClientRect();
+      offsetX = e.clientX - rect.left;
+      offsetY = e.clientY - rect.top;
+      e.preventDefault();
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!dragging || !isPip) return;
+      const x = Math.max(8, Math.min(window.innerWidth - 120, e.clientX - offsetX));
+      const y = Math.max(8, Math.min(window.innerHeight - 80, e.clientY - offsetY));
+      els.mediaPanel.style.left = `${x}px`;
+      els.mediaPanel.style.top = `${y}px`;
+      els.mediaPanel.style.right = 'auto';
+      els.mediaPanel.style.bottom = 'auto';
+    });
+
+    window.addEventListener('mouseup', () => {
+      dragging = false;
+    });
+  }
+
+  function startWaveformLoop() {
+    if (waveRafId) return;
+    const canvas = els.waveCanvas;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+
+    const draw = () => {
+      if (!audioOnlyMode && !testToneInterval) {
+        waveRafId = null;
+        return;
+      }
+      waveRafId = requestAnimationFrame(draw);
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      const bars = 32;
+      let data = null;
+      if (analyserNode) {
+        data = new Uint8Array(analyserNode.frequencyBinCount);
+        analyserNode.getByteFrequencyData(data);
+      }
+
+      const barW = (w / bars) - 3;
+      const now = Date.now() / 220;
+      for (let i = 0; i < bars; i++) {
+        let level = 0;
+        if (data && data.length) {
+          level = data[i % data.length] / 255;
+        }
+        // Subtle idle floor if playing without CORS spectrum data
+        if (level < 0.04 && currentChannel) {
+          level = 0.08 + 0.06 * Math.abs(Math.sin(now + i * 0.45));
+        }
+        const barH = Math.max(3, level * (h - 6));
+        ctx.fillStyle = level > 0.65 ? '#f5c518' : '#38bdf8';
+        ctx.fillRect(i * (barW + 3), h - barH, barW, barH);
+      }
+    };
+    waveRafId = requestAnimationFrame(draw);
+  }
+
+  function toggleTestSyncTone() {
+    const btn = document.getElementById('testToneBtn');
+    if (testToneInterval) {
+      clearInterval(testToneInterval);
+      testToneInterval = null;
+      btn.textContent = 'Test Sync Tone';
+      toastCb('Sync test tone stopped.');
+      return;
+    }
+
+    ensureWebAudioGraph(null);
+    if (!audioCtx || !delayNode) return;
+
+    setAudioOnlyMode(true);
+    els.audioChannelName.textContent = 'Sync Calibration Pulse';
+    els.audioChannelSub.textContent = 'Audible tick every 2s routed through Web Audio DelayNode';
+    btn.textContent = 'Stop Test Tone';
+
+    const fireBeep = () => {
+      if (!audioCtx || !delayNode) return;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 660;
+      gain.gain.setValueAtTime(0.14, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.14);
+      osc.connect(gain);
+      gain.connect(delayNode);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.15);
+    };
+
+    fireBeep();
+    testToneInterval = setInterval(fireBeep, 2000);
+    toastCb('Playing 2s sync calibration pulse through DelayNode.');
+  }
+
+  function stopPlayback() {
+    if (hlsInstance) {
+      hlsInstance.destroy();
+      hlsInstance = null;
+    }
+    els.video.pause();
+    els.video.removeAttribute('src');
+    els.video.load();
+    els.audio.pause();
+    els.audio.removeAttribute('src');
+    els.audio.load();
+
+    currentChannel = null;
+    els.statusDot.className = 'media-status-dot';
+    els.activeBadge.classList.add('hidden');
+    if (!audioOnlyMode) {
+      els.emptyOverlay.classList.remove('hidden');
+    } else {
+      els.audioChannelName.textContent = 'No Stream Active';
+      els.audioChannelSub.textContent = 'Select a channel or paste a live audio URL';
+    }
+    renderChannelPicker();
+  }
+
+  async function tuneChannel(channel, requestedMode = 'video') {
+    stopPlayback();
+
+    const mode = requestedMode === 'audio' || channel.mediaType === 'audio' ? 'audio' : 'video';
+    setAudioOnlyMode(mode === 'audio');
+    els.emptyOverlay.classList.add('hidden');
+    els.statusDot.className = 'media-status-dot loading';
+    els.activeBadge.textContent = channel.name || 'Tuning...';
+    els.activeBadge.classList.remove('hidden');
+    els.audioChannelName.textContent = channel.name || 'Tuning stream...';
+    els.audioChannelSub.textContent = channel.currentProgram || `${channel.source.toUpperCase()} · ${mode.toUpperCase()}`;
+
+    currentChannel = channel;
+    renderChannelPicker();
+
+    try {
+      const res = await fetch('/api/media/tune', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          source: channel.source,
+          channelId: channel.id,
+          streamUrl: channel.streamUrl,
+          mode,
+          mediaType: channel.mediaType
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || `Tune failed (HTTP ${res.status})`);
+      }
+
+      const targetEl = data.streamType === 'audio' ? els.audio : els.video;
+      targetEl.crossOrigin = 'anonymous';
+      ensureWebAudioGraph(targetEl);
+
+      if (data.streamType === 'hls') {
+        if (window.Hls && window.Hls.isSupported()) {
+          hlsInstance = new window.Hls({
+            lowLatencyMode: true,
+            backBufferLength: 30,
+            maxBufferLength: 20,
+            liveSyncDurationCount: 3
+          });
+          hlsInstance.loadSource(data.playbackUrl);
+          hlsInstance.attachMedia(els.video);
+          hlsInstance.on(window.Hls.Events.MANIFEST_PARSED, () => {
+            els.video.play().catch(() => {});
+            els.statusDot.className = 'media-status-dot playing';
+          });
+          hlsInstance.on(window.Hls.Events.ERROR, (_, errData) => {
+            if (errData.fatal) {
+              if (errData.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
+                hlsInstance.startLoad();
+              } else if (errData.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
+                hlsInstance.recoverMediaError();
+              } else {
+                els.statusDot.className = 'media-status-dot error';
+                toastCb(`HLS stream error: ${errData.details}`);
+              }
+            }
+          });
+        } else if (els.video.canPlayType('application/vnd.apple.mpegurl')) {
+          els.video.src = data.playbackUrl;
+          await els.video.play();
+          els.statusDot.className = 'media-status-dot playing';
+        } else {
+          throw new Error('HLS playback is not supported in this browser.');
+        }
+      } else {
+        targetEl.src = data.playbackUrl;
+        await targetEl.play();
+        els.statusDot.className = 'media-status-dot playing';
+      }
+
+      toastCb(`Tuned ${channel.name} (${mode === 'audio' ? 'Audio Only' : 'Live Video'})`);
+    } catch (err) {
+      els.statusDot.className = 'media-status-dot error';
+      els.audioChannelSub.textContent = `Error: ${err.message}`;
+      toastCb(`Stream failed: ${err.message}`);
+    }
+  }
+
+  async function loadChannels() {
+    try {
+      const res = await fetch('/api/media/channels');
+      if (!res.ok) return;
+      const data = await res.json();
+      sourceMeta = data.sources || {};
+      channelsBySource = {
+        jellyfin: sourceMeta.jellyfin?.channels || [],
+        plex: sourceMeta.plex?.channels || [],
+        hdhomerun: [
+          ...(sourceMeta.hdhomerun?.channels || []),
+          ...(sourceMeta.m3u?.channels || [])
+        ],
+        presets: sourceMeta.presets?.channels || []
+      };
+      networkBindings = data.networkBindings || {};
+
+      // Auto-select first configured tab with channels if default Jellyfin is empty
+      if (!sourceMeta.jellyfin?.configured) {
+        if (sourceMeta.plex?.configured) activeSourceTab = 'plex';
+        else if (sourceMeta.hdhomerun?.configured || sourceMeta.m3u?.configured) activeSourceTab = 'hdhomerun';
+        else activeSourceTab = 'direct';
+        document.querySelectorAll('.source-tab').forEach(b => b.classList.toggle('active', b.dataset.source === activeSourceTab));
+      }
+
+      renderChannelPicker();
+    } catch (err) {
+      console.warn('[MediaController] Failed loading channels:', err.message);
+    }
+  }
+
+  function updateGameBroadcasts(broadcasts) {
+    currentGameBroadcasts = Array.isArray(broadcasts) ? broadcasts : [];
+    renderChannelPicker();
+  }
+
+  function findBestMatchForBroadcasts(broadcasts) {
+    const nets = (broadcasts || []).map(b => b.toUpperCase());
+    if (!nets.length) return null;
+    const all = [
+      ...channelsBySource.jellyfin,
+      ...channelsBySource.plex,
+      ...channelsBySource.hdhomerun,
+      ...channelsBySource.presets
+    ];
+    for (const net of nets) {
+      const match = all.find(ch =>
+        (ch.networkTag && ch.networkTag.toUpperCase() === net) ||
+        (ch.name && ch.name.toUpperCase().includes(net))
+      );
+      if (match) return match;
+    }
+    return null;
+  }
+
+  function tuneMatchingChannel(broadcasts, mode = null) {
+    const match = findBestMatchForBroadcasts(broadcasts);
+    if (match) {
+      tuneChannel(match, mode || (audioOnlyMode ? 'audio' : 'video'));
+      return true;
+    }
+    openSettingsModal();
+    toastCb(`No local tuner channel matched ${broadcasts.join('/')}. Connect Jellyfin, Plex, or HDHomeRun.`);
+    return false;
+  }
+
+  function renderChannelPicker() {
+    const isDirect = activeSourceTab === 'direct';
+    els.channelList.classList.toggle('hidden', isDirect);
+    els.directUrlPane.classList.toggle('hidden', !isDirect);
+
+    if (isDirect) {
+      renderPresetList();
+      return;
+    }
+
+    const list = channelsBySource[activeSourceTab] || [];
+    const meta = activeSourceTab === 'hdhomerun'
+      ? {
+          configured: Boolean(sourceMeta.hdhomerun?.configured || sourceMeta.m3u?.configured),
+          error: sourceMeta.hdhomerun?.error || sourceMeta.m3u?.error
+        }
+      : (sourceMeta[activeSourceTab] || {});
+
+    if (!meta.configured) {
+      const label = activeSourceTab === 'jellyfin' ? 'Jellyfin Live TV'
+        : activeSourceTab === 'plex' ? 'Plex Live TV / DVR'
+        : 'HDHomeRun or M3U Playlist';
+      els.channelList.innerHTML = `
+        <div class="source-unconfigured">
+          <p>${label} is not connected yet.</p>
+          <button class="btn-ghost-sm" id="inlineCfgBtn">Configure ${label}</button>
+        </div>
+      `;
+      document.getElementById('inlineCfgBtn')?.addEventListener('click', openSettingsModal);
+      return;
+    }
+
+    if (meta.error) {
+      els.channelList.innerHTML = `
+        <div class="source-unconfigured">
+          <p style="color:#f87171;">Connection error: ${escapeHtml(meta.error)}</p>
+          <button class="btn-ghost-sm" id="inlineCfgBtn">Check Settings</button>
+        </div>
+      `;
+      document.getElementById('inlineCfgBtn')?.addEventListener('click', openSettingsModal);
+      return;
+    }
+
+    if (!list.length) {
+      els.channelList.innerHTML = `<div class="source-unconfigured"><p>Connected, but no Live TV channels were returned.</p></div>`;
+      return;
+    }
+
+    const netSet = new Set(currentGameBroadcasts.map(b => b.toUpperCase()));
+
+    // Sort matching broadcast network channels to the very top
+    const sorted = [...list].sort((a, b) => {
+      const am = netSet.has((a.networkTag || '').toUpperCase()) ? 0 : 1;
+      const bm = netSet.has((b.networkTag || '').toUpperCase()) ? 0 : 1;
+      return am - bm;
+    });
+
+    els.channelList.innerHTML = sorted.slice(0, 60).map((ch, idx) => {
+      const isMatch = ch.networkTag && netSet.has(ch.networkTag.toUpperCase());
+      const isActive = currentChannel && currentChannel.id === ch.id && currentChannel.source === ch.source;
+      return `
+        <div class="channel-row ${isMatch ? 'matched' : ''} ${isActive ? 'active-channel' : ''}" data-idx="${idx}">
+          <div class="channel-main">
+            <div class="channel-name-line">
+              ${ch.number ? `<span class="channel-num">${escapeHtml(ch.number)}</span>` : ''}
+              <span>${escapeHtml(ch.name)}</span>
+              ${isMatch ? `<span class="channel-match-tag">${escapeHtml(ch.networkTag)}</span>` : ''}
+            </div>
+            <div class="channel-prog">${escapeHtml(ch.currentProgram || ch.source.toUpperCase())}</div>
+          </div>
+          <div class="channel-play-btns">
+            <button class="ch-btn" data-play="video" title="Play Live Video">TV</button>
+            <button class="ch-btn" data-play="audio" title="Play Audio Only">Audio</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    els.channelList.querySelectorAll('.channel-row').forEach(row => {
+      const ch = sorted[Number(row.dataset.idx)];
+      row.querySelector('[data-play="video"]').addEventListener('click', (e) => {
+        e.stopPropagation();
+        tuneChannel(ch, 'video');
+      });
+      row.querySelector('[data-play="audio"]').addEventListener('click', (e) => {
+        e.stopPropagation();
+        tuneChannel(ch, 'audio');
+      });
+      row.addEventListener('click', () => tuneChannel(ch, audioOnlyMode ? 'audio' : 'video'));
+    });
+  }
+
+  function renderPresetList() {
+    const presets = channelsBySource.presets || [];
+    if (!presets.length) {
+      els.presetList.innerHTML = `<div style="font-size:11px;color:var(--text-muted);padding:4px 0;">Paste any local HLS (.m3u8), HDHomeRun URL, or Icecast/radio MP3/AAC stream above.</div>`;
+      return;
+    }
+    els.presetList.innerHTML = presets.map((p, idx) => `
+      <div class="channel-row" data-pidx="${idx}">
+        <div class="channel-main">
+          <div class="channel-name-line">${escapeHtml(p.name)}</div>
+          <div class="channel-prog">${escapeHtml(p.streamUrl)}</div>
+        </div>
+        <div class="channel-play-btns">
+          <button class="ch-btn" data-pplay="1">${p.mediaType === 'audio' ? 'Audio' : 'Play'}</button>
+        </div>
+      </div>
+    `).join('');
+
+    els.presetList.querySelectorAll('.channel-row').forEach(row => {
+      const preset = presets[Number(row.dataset.pidx)];
+      row.addEventListener('click', () => tuneChannel(preset, preset.mediaType || 'video'));
+    });
+  }
+
+  async function saveDirectPreset() {
+    const url = els.directInput.value.trim();
+    if (!url) return toastCb('Enter a stream URL first.');
+    const name = window.prompt('Preset name (e.g. "Local Sports Radio 98.5"):', 'Local Sports Stream');
+    if (!name) return;
+
+    try {
+      const res = await fetch('/api/media/config');
+      const cfg = await res.json();
+      const presets = Array.isArray(cfg.presets) ? cfg.presets : [];
+      presets.push({
+        id: `preset-${Date.now()}`,
+        name: name.trim(),
+        url,
+        mediaType: els.directAudioCheck.checked ? 'audio' : 'video'
+      });
+      await fetch('/api/media/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ presets })
+      });
+      toastCb(`Saved preset "${name.trim()}"`);
+      await loadChannels();
+    } catch (err) {
+      toastCb(`Failed to save preset: ${err.message}`);
+    }
+  }
+
+  // ======================== SETTINGS MODAL ========================
+
+  async function openSettingsModal() {
+    els.settingsModal.classList.remove('hidden');
+    els.saveFeedback.textContent = '';
+    ['statusJellyfin', 'statusPlex', 'statusHdhr', 'statusM3u'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) { el.textContent = ''; el.className = 'conn-status'; }
+    });
+
+    try {
+      const res = await fetch('/api/media/config');
+      const cfg = await res.json();
+      els.cfgJellyfinUrl.value = cfg.jellyfin?.url || '';
+      els.cfgJellyfinKey.value = cfg.jellyfin?.apiKey || '';
+      els.cfgJellyfinUser.value = cfg.jellyfin?.userId || '';
+      els.cfgPlexUrl.value = cfg.plex?.url || '';
+      els.cfgPlexToken.value = cfg.plex?.token || '';
+      els.cfgHdhrUrl.value = cfg.hdhomerun?.url || '';
+      els.cfgM3uUrl.value = cfg.m3u?.url || '';
+    } catch {
+      // Ignore load error
+    }
+  }
+
+  function closeSettingsModal() {
+    els.settingsModal.classList.add('hidden');
+  }
+
+  function collectSettingsForm() {
+    return {
+      jellyfin: {
+        url: els.cfgJellyfinUrl.value.trim(),
+        apiKey: els.cfgJellyfinKey.value.trim(),
+        userId: els.cfgJellyfinUser.value.trim()
+      },
+      plex: {
+        url: els.cfgPlexUrl.value.trim(),
+        token: els.cfgPlexToken.value.trim()
+      },
+      hdhomerun: {
+        url: els.cfgHdhrUrl.value.trim()
+      },
+      m3u: {
+        url: els.cfgM3uUrl.value.trim()
+      }
+    };
+  }
+
+  async function testConnection(source) {
+    const form = collectSettingsForm();
+    const statusMap = {
+      jellyfin: 'statusJellyfin',
+      plex: 'statusPlex',
+      hdhomerun: 'statusHdhr',
+      m3u: 'statusM3u'
+    };
+    const statusEl = document.getElementById(statusMap[source]);
+    if (statusEl) {
+      statusEl.className = 'conn-status';
+      statusEl.textContent = 'Testing connection...';
+    }
+
+    try {
+      const res = await fetch('/api/media/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source, config: form[source] })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        statusEl.className = 'conn-status ok';
+        if (source === 'jellyfin') statusEl.textContent = `✓ Connected to ${data.serverName} (v${data.version})`;
+        else if (source === 'plex') statusEl.textContent = `✓ Connected to ${data.serverName} (${data.dvrCount} DVR tuner${data.dvrCount === 1 ? '' : 's'})`;
+        else if (source === 'hdhomerun') statusEl.textContent = `✓ Found ${data.friendlyName} (${data.tunerCount} tuners)`;
+        else if (source === 'm3u') statusEl.textContent = `✓ Loaded M3U playlist (${data.channelCount} streams)`;
+      } else {
+        statusEl.className = 'conn-status err';
+        statusEl.textContent = `✕ ${data.error || 'Connection failed'}`;
+      }
+    } catch (err) {
+      if (statusEl) {
+        statusEl.className = 'conn-status err';
+        statusEl.textContent = `✕ ${err.message}`;
+      }
+    }
+  }
+
+  async function saveSettings() {
+    const payload = collectSettingsForm();
+    els.saveFeedback.textContent = 'Saving...';
+    try {
+      const res = await fetch('/api/media/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) throw new Error('Save failed');
+      els.saveFeedback.textContent = 'Saved! Refreshing channels...';
+      await loadChannels();
+      setTimeout(closeSettingsModal, 450);
+      toastCb('Tuner settings saved and channel lineup refreshed.');
+    } catch (err) {
+      els.saveFeedback.textContent = `Error: ${err.message}`;
+    }
+  }
+
+  function toggleMute() {
+    const activeEl = audioOnlyMode && els.audio.src ? els.audio : els.video;
+    activeEl.muted = !activeEl.muted;
+    toastCb(activeEl.muted ? 'Local audio muted' : 'Local audio unmuted');
+  }
+
+  function escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  return {
+    init,
+    setSyncOffset,
+    getSyncOffset: () => syncOffsetSec,
+    getDataDelaySec,
+    updateGameBroadcasts,
+    findBestMatchForBroadcasts,
+    tuneMatchingChannel,
+    setPipMode,
+    toggleMute,
+    openSettingsModal
+  };
+})();

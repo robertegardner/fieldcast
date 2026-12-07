@@ -1,0 +1,248 @@
+/**
+ * Jellyfin Live TV API Adapter
+ * Supports listing Live TV channels with EPG "Now Playing" metadata,
+ * matching NFL broadcast networks (FOX, CBS, NBC, ESPN, ABC, NFL),
+ * and generating server-proxied HLS video or audio-only live streams.
+ */
+
+const SPORTS_HINTS = ['cbs', 'fox', 'nbc', 'abc', 'espn', 'nfl', 'fs1', 'fs2', 'prime', 'sports', 'cw', 'ion'];
+
+function jellyfinHeaders(apiKey) {
+  return {
+    'X-Emby-Token': apiKey,
+    'X-Emby-Authorization': `MediaBrowser Client="FieldCast", Device="FieldCast Web", DeviceId="fieldcast-homelab", Version="1.0.0", Token="${apiKey}"`,
+    'Accept': 'application/json'
+  };
+}
+
+async function jfFetch(baseUrl, apiKey, pathAndQuery, timeoutMs = 8000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${baseUrl}${pathAndQuery}`, {
+      signal: controller.signal,
+      headers: jellyfinHeaders(apiKey)
+    });
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '');
+      throw new Error(`Jellyfin HTTP ${res.status}: ${txt.slice(0, 160)}`);
+    }
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function resolveUserId(cfg) {
+  if (cfg.userId) return cfg.userId;
+  try {
+    const users = await jfFetch(cfg.url, cfg.apiKey, '/Users');
+    if (Array.isArray(users) && users.length > 0) {
+      const admin = users.find(u => u.Policy?.IsAdministrator) || users[0];
+      return admin.Id || '';
+    }
+  } catch {
+    // Some API keys may work without userId
+  }
+  return '';
+}
+
+async function testConnection(cfg) {
+  if (!cfg.url || !cfg.apiKey) {
+    return { ok: false, error: 'Jellyfin URL and API Key are required.' };
+  }
+  try {
+    const info = await jfFetch(cfg.url, cfg.apiKey, '/System/Info');
+    const userId = await resolveUserId(cfg);
+    return {
+      ok: true,
+      serverName: info.ServerName || 'Jellyfin Server',
+      version: info.Version || '',
+      userId
+    };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+}
+
+function detectNetworkTag(name, currentProgram) {
+  const hay = `${name || ''} ${currentProgram || ''}`.toLowerCase();
+  if (/\bcbs\b/.test(hay)) return 'CBS';
+  if (/\bfox\b/.test(hay) && !/\bfs1\b/.test(hay)) return 'FOX';
+  if (/\bnbc\b/.test(hay)) return 'NBC';
+  if (/\bespn\b/.test(hay)) return 'ESPN';
+  if (/\babc\b/.test(hay)) return 'ABC';
+  if (/\bnfl\b/.test(hay)) return 'NFL Network';
+  if (/\bfs1\b/.test(hay)) return 'FS1';
+  return '';
+}
+
+async function listChannels(cfg) {
+  if (!cfg.url || !cfg.apiKey) {
+    return { configured: false, channels: [] };
+  }
+  const userId = await resolveUserId(cfg);
+  const qs = new URLSearchParams({
+    AddCurrentProgram: 'true',
+    EnableImageTypes: 'Primary',
+    EnableFavoriteSorting: 'true'
+  });
+  if (userId) qs.set('UserId', userId);
+
+  const data = await jfFetch(cfg.url, cfg.apiKey, `/LiveTv/Channels?${qs.toString()}`);
+  const items = data.Items || [];
+
+  const channels = items.map(ch => {
+    const currentProg = ch.CurrentProgram?.Name || '';
+    const episodeTitle = ch.CurrentProgram?.EpisodeTitle || '';
+    const name = ch.Name || ch.ChannelNumber || 'Channel';
+    const networkTag = detectNetworkTag(name, currentProg);
+    const isSportsLikely = Boolean(networkTag) ||
+      SPORTS_HINTS.some(h => `${name} ${currentProg}`.toLowerCase().includes(h));
+
+    return {
+      id: ch.Id,
+      source: 'jellyfin',
+      number: ch.Number || ch.ChannelNumber || '',
+      name,
+      networkTag,
+      isSportsLikely,
+      currentProgram: episodeTitle ? `${currentProg}: ${episodeTitle}` : currentProg,
+      channelType: ch.ChannelType || 'TV',
+      logoUrl: ch.ImageTags?.Primary
+        ? `/api/media/proxy/image?source=jellyfin&url=${encodeURIComponent(`${cfg.url}/Items/${ch.Id}/Images/Primary?maxWidth=120`)}`
+        : ''
+    };
+  });
+
+  // Sort sports/broadcast networks first, then by channel number
+  channels.sort((a, b) => {
+    if (a.isSportsLikely !== b.isSportsLikely) return a.isSportsLikely ? -1 : 1;
+    return parseFloat(a.number || '9999') - parseFloat(b.number || '9999');
+  });
+
+  return { configured: true, userId, channels };
+}
+
+/**
+ * Resolve an active Live TV stream URL from Jellyfin PlaybackInfo (preferred)
+ * or direct HLS master.m3u8 transcode endpoint.
+ */
+async function buildStreamUrl(cfg, channelId, mode = 'video') {
+  const userId = await resolveUserId(cfg);
+  const deviceId = 'fieldcast-homelab-player';
+  const playSessionId = `fc-${Date.now()}`;
+
+  // Try requesting PlaybackInfo first so Jellyfin opens the Live TV tuner cleanly
+  let mediaSourceId = channelId;
+  let liveStreamId = '';
+
+  try {
+    const body = {
+      UserId: userId || undefined,
+      AutoOpenLiveStream: true,
+      DeviceProfile: {
+        Name: 'FieldCast HLS',
+        MaxStreamingBitrate: mode === 'audio' ? 256000 : 8000000,
+        TranscodingProfiles: [
+          {
+            Container: 'ts',
+            Type: 'Video',
+            AudioCodec: 'aac,mp3',
+            VideoCodec: 'h264',
+            Protocol: 'hls',
+            Context: 'Streaming'
+          },
+          {
+            Container: 'aac',
+            Type: 'Audio',
+            AudioCodec: 'aac',
+            Protocol: 'hls',
+            Context: 'Streaming'
+          }
+        ]
+      }
+    };
+
+    const res = await fetch(`${cfg.url}/Items/${encodeURIComponent(channelId)}/PlaybackInfo`, {
+      method: 'POST',
+      headers: {
+        ...jellyfinHeaders(cfg.apiKey),
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(body)
+    });
+
+    if (res.ok) {
+      const info = await res.json();
+      const ms = info.MediaSources?.[0];
+      if (ms?.TranscodingUrl) {
+        const transUrl = ms.TranscodingUrl.startsWith('http')
+          ? ms.TranscodingUrl
+          : `${cfg.url}${ms.TranscodingUrl}`;
+        // If audio-only requested, append audio transcode hint or use audio endpoint
+        if (mode !== 'audio') {
+          return { upstreamUrl: transUrl, isHls: transUrl.includes('.m3u8'), headers: jellyfinHeaders(cfg.apiKey) };
+        }
+      }
+      if (ms?.Id) mediaSourceId = ms.Id;
+      if (ms?.LiveStreamId) liveStreamId = ms.LiveStreamId;
+    }
+  } catch (err) {
+    console.warn('[Jellyfin] PlaybackInfo fallback to direct master.m3u8:', err.message);
+  }
+
+  if (mode === 'audio') {
+    // Low-bandwidth audio-only HLS stream (ideal when video is preempted by storm radar!)
+    const qs = new URLSearchParams({
+      MediaSourceId: mediaSourceId,
+      DeviceId: deviceId,
+      PlaySessionId: playSessionId,
+      AudioCodec: 'aac',
+      AudioBitrate: '192000',
+      MaxAudioChannels: '2',
+      TranscodingMaxAudioChannels: '2',
+      SegmentContainer: 'ts',
+      VideoCodec: 'h264',
+      VideoBitrate: '128000',
+      MaxWidth: '160',
+      MaxHeight: '90',
+      Framerate: '5',
+      api_key: cfg.apiKey
+    });
+    if (liveStreamId) qs.set('LiveStreamId', liveStreamId);
+    return {
+      upstreamUrl: `${cfg.url}/Videos/${encodeURIComponent(channelId)}/master.m3u8?${qs.toString()}`,
+      isHls: true,
+      headers: jellyfinHeaders(cfg.apiKey)
+    };
+  }
+
+  const qs = new URLSearchParams({
+    MediaSourceId: mediaSourceId,
+    DeviceId: deviceId,
+    PlaySessionId: playSessionId,
+    VideoCodec: 'h264',
+    AudioCodec: 'aac',
+    VideoBitrate: '6000000',
+    AudioBitrate: '192000',
+    MaxWidth: '1920',
+    MaxHeight: '1080',
+    SegmentContainer: 'ts',
+    api_key: cfg.apiKey
+  });
+  if (liveStreamId) qs.set('LiveStreamId', liveStreamId);
+
+  return {
+    upstreamUrl: `${cfg.url}/Videos/${encodeURIComponent(channelId)}/master.m3u8?${qs.toString()}`,
+    isHls: true,
+    headers: jellyfinHeaders(cfg.apiKey)
+  };
+}
+
+module.exports = {
+  jellyfinHeaders,
+  testConnection,
+  listChannels,
+  buildStreamUrl
+};

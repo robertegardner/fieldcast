@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Field Outline -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M24,33 H84 Q86,33 86,35 V73 Q86,75 84,75 H24 Q22,75 22,73 V35 Q22,33 24,33 Z"
+        android:strokeWidth="2.8"
+        android:strokeColor="#E2E8F0" />
+    <!-- Yard Lines -->
+    <path android:pathData="M34,33 V75" android:strokeWidth="1.6" android:strokeColor="#88FFFFFF" />
+    <path android:pathData="M74,33 V75" android:strokeWidth="1.6" android:strokeColor="#88FFFFFF" />
+    <!-- Broadcast Blue LOS -->
+    <path android:pathData="M48,33 V75" android:strokeWidth="2.4" android:strokeColor="#38BDF8" />
+    <!-- Broadcast Gold 1st Down -->
+    <path android:pathData="M62,33 V75" android:strokeWidth="2.8" android:strokeColor="#F5C518" />
+    <!-- Football -->
+    <path
+        android:fillColor="#8B4513"
+        android:pathData="M48,47 C54,47 59,50 59,54 C59,58 54,61 48,61 C42,61 37,58 37,54 C37,50 42,47 48,47 Z"
+        android:strokeWidth="2.0"
+        android:strokeColor="#FFFFFF" />
+    <!-- Laces -->
+    <path android:pathData="M44,54 H52 M46,52 V56 M48,52 V56 M50,52 V56" android:strokeWidth="1.4" android:strokeColor="#FFFFFF" />
+</vector>

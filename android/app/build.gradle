@@ -1,0 +1,49 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.fieldcast.chromebook'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+
+    defaultConfig {
+        applicationId 'com.fieldcast.chromebook'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Signed with debug keystore by default so release APK is immediately ADB-sideloadable on Chromebook
+            signingConfig signingConfigs.debug
+        }
+        debug {
+            applicationIdSuffix '.debug'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+tasks.register('syncWebAssets', Copy) {
+    from('../../public') {
+        into 'www'
+    }
+    from('../../node_modules/hls.js/dist/hls.min.js') {
+        into 'www/vendor'
+    }
+    into 'src/main/assets'
+}
+
+preBuild.dependsOn syncWebAssets
+
+dependencies {
+    // Pure Android SDK framework — zero bloat, fast build, compact Chromebook APK
+}

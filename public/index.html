@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FieldCast — Live Sports Broadcast & Homelab Tuner Studio</title>
+  <meta name="description" content="Real-time graphical NFL field tracker with local Plex, Jellyfin, HDHomeRun, and live audio/radio sync integration." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body class="layout-gamecast">
+  <!-- TOP CONTROL HEADER -->
+  <header class="topbar" id="topbar">
+    <div class="topbar-left">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 28 28" width="24" height="24" aria-hidden="true">
+          <rect x="1.5" y="4.5" width="25" height="19" rx="3" fill="#18572f" stroke="#e2e8f0" stroke-width="1.6"/>
+          <line x1="6" y1="4.5" x2="6" y2="23.5" stroke="rgba(255,255,255,0.45)" stroke-width="1.2"/>
+          <line x1="14" y1="4.5" x2="14" y2="23.5" stroke="#f5c518" stroke-width="1.6"/>
+          <line x1="22" y1="4.5" x2="22" y2="23.5" stroke="rgba(255,255,255,0.45)" stroke-width="1.2"/>
+          <ellipse cx="14" cy="14" rx="4.2" ry="2.6" fill="#92400e" stroke="#f8fafc" stroke-width="1"/>
+        </svg>
+        <div class="brand-text">
+          <h1 class="brand-title">FIELDCAST</h1>
+          <span class="brand-sub" id="weekLabel">NFL LIVE</span>
+        </div>
+      </div>
+
+      <div class="sport-selector" role="group" aria-label="Sport">
+        <button class="sport-btn active" data-sport="nfl" id="sportNflBtn">NFL</button>
+        <button class="sport-btn disabled" disabled title="Coming soon">NBA</button>
+        <button class="sport-btn disabled" disabled title="Coming soon">MLB</button>
+        <button class="sport-btn disabled" disabled title="Coming soon">NHL</button>
+      </div>
+    </div>
+
+    <nav class="layout-switcher" role="tablist" aria-label="Layout Mode">
+      <button class="mode-tab active" data-layout="gamecast" id="modeGamecastBtn" title="Broadcast Gamecast (Key: 1)">
+        <span class="mode-key">1</span> Gamecast
+      </button>
+      <button class="mode-tab" data-layout="redzone" id="modeRedzoneBtn" title="Multi-Game RedZone Wall (Key: 2)">
+        <span class="mode-key">2</span> RedZone Wall
+      </button>
+      <button class="mode-tab" data-layout="tv" id="modeTvBtn" title="Living Room TV / Wallboard Mode (Key: 3)">
+        <span class="mode-key">3</span> TV Mode
+      </button>
+    </nav>
+
+    <div class="topbar-right">
+      <div class="feed-mode-toggle" title="Switch between live ESPN public data and ticking Sunday storm simulation">
+        <button class="feed-btn active" id="feedLiveBtn" data-mode="live">
+          <span class="live-dot" id="liveDot"></span> LIVE
+        </button>
+        <button class="feed-btn" id="feedDemoBtn" data-mode="demo">SIM</button>
+      </div>
+
+      <div class="sync-status-chip hidden" id="headerSyncChip" title="Active stream/data sync offset">
+        <span id="headerSyncText">SYNC 0s</span>
+      </div>
+
+      <button class="icon-btn" id="openTunersBtn" title="Configure Plex, Jellyfin, HDHomeRun & Radio">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7">
+          <path d="M3 6h14M3 10h14M3 14h14"/>
+          <circle cx="7" cy="6" r="2" fill="var(--bg-surface)"/>
+          <circle cx="13" cy="10" r="2" fill="var(--bg-surface)"/>
+          <circle cx="9" cy="14" r="2" fill="var(--bg-surface)"/>
+        </svg>
+        <span>Tuners &amp; Lab</span>
+      </button>
+
+      <button class="icon-btn icon-only" id="fullscreenBtn" title="Toggle Fullscreen (Key: F)" aria-label="Toggle Fullscreen">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8">
+          <path d="M3 8V3h5M17 8V3h-5M3 12v5h5M17 12v5h-5"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- LIVE SCOREBOARD TICKER STRIP -->
+  <section class="ticker-strip" id="tickerStrip" aria-label="Live NFL Games">
+    <div class="ticker-scroll" id="tickerGames">
+      <div class="ticker-loading">Loading NFL scoreboard...</div>
+    </div>
+  </section>
+
+  <!-- MAIN WORKSPACE -->
+  <main class="workspace" id="workspace">
+
+    <!-- ============================================ -->
+    <!-- VIEW 1 & VIEW 3: GAMECAST / TV WALLBOARD     -->
+    <!-- ============================================ -->
+    <section class="gamecast-view" id="gamecastView">
+      <div class="gamecast-primary">
+        <!-- BROADCAST SCOREBUG -->
+        <div class="scorebug" id="scorebug">
+          <div class="scorebug-team away" id="sbAway">
+            <div class="team-stripe" id="sbAwayStripe"></div>
+            <img class="team-logo" id="sbAwayLogo" alt="" />
+            <div class="team-meta">
+              <div class="team-name-row">
+                <span class="team-abbr" id="sbAwayAbbr">---</span>
+                <span class="poss-ball hidden" id="sbAwayPoss" title="Possession">●</span>
+              </div>
+              <div class="team-sub-row">
+                <span class="team-record" id="sbAwayRecord"></span>
+                <div class="timeout-pips" id="sbAwayTimeouts" aria-label="Away timeouts"></div>
+              </div>
+            </div>
+            <div class="team-score" id="sbAwayScore">0</div>
+          </div>
+
+          <div class="scorebug-center">
+            <div class="clock-row">
+              <span class="game-period" id="sbPeriod">--</span>
+              <span class="game-clock" id="sbClock">0:00</span>
+              <span class="redzone-tag hidden" id="sbRedzone">RED ZONE</span>
+            </div>
+            <div class="down-distance" id="sbDownDist">Loading live feed...</div>
+            <div class="broadcast-meta-row">
+              <span class="broadcast-chip hidden" id="sbBroadcast"></span>
+              <span class="venue-chip" id="sbVenue"></span>
+              <button class="quick-tune-btn hidden" id="quickTuneBtn" title="Tune matching local channel">
+                Tune Local
+              </button>
+            </div>
+          </div>
+
+          <div class="scorebug-team home" id="sbHome">
+            <div class="team-score" id="sbHomeScore">0</div>
+            <div class="team-meta right">
+              <div class="team-name-row">
+                <span class="poss-ball hidden" id="sbHomePoss" title="Possession">●</span>
+                <span class="team-abbr" id="sbHomeAbbr">---</span>
+              </div>
+              <div class="team-sub-row">
+                <div class="timeout-pips" id="sbHomeTimeouts" aria-label="Home timeouts"></div>
+                <span class="team-record" id="sbHomeRecord"></span>
+              </div>
+            </div>
+            <img class="team-logo" id="sbHomeLogo" alt="" />
+            <div class="team-stripe" id="sbHomeStripe"></div>
+          </div>
+        </div>
+
+        <!-- HERO GRAPHICAL NFL FIELD -->
+        <div class="field-stage" id="fieldStage">
+          <div class="field-canvas-wrap" id="heroFieldContainer"></div>
+
+          <!-- Big Play / Scoring Banner Overlay -->
+          <div class="field-event-banner hidden" id="fieldEventBanner">
+            <span class="banner-kicker" id="bannerKicker">TOUCHDOWN</span>
+            <span class="banner-detail" id="bannerDetail"></span>
+          </div>
+
+          <!-- Field Footer Callout (Last Play + Quarter Linescores) -->
+          <div class="field-footer">
+            <div class="last-play-bar">
+              <span class="last-play-tag" id="lastPlayTag">LAST PLAY</span>
+              <p class="last-play-text" id="lastPlayText">Waiting for snap...</p>
+            </div>
+            <div class="linescore-mini" id="linescoreMini"></div>
+          </div>
+        </div>
+
+        <!-- LOWER TELEMETRY PANEL (Hidden in TV Mode) -->
+        <div class="telemetry-panel" id="telemetryPanel">
+          <div class="panel-tabs" role="tablist">
+            <button class="panel-tab active" data-tab="winprob">Win Probability &amp; Scoring</button>
+            <button class="panel-tab" data-tab="stats">Team Stats</button>
+            <button class="panel-tab" data-tab="leaders">Game Leaders</button>
+          </div>
+          <div class="panel-body">
+            <div class="tab-pane active" id="tabWinprob">
+              <div class="winprob-layout">
+                <div class="winprob-chart-box">
+                  <div class="winprob-header">
+                    <span class="wp-team away" id="wpAwayLabel">AWAY 50%</span>
+                    <span class="wp-title">LIVE WIN PROBABILITY</span>
+                    <span class="wp-team home" id="wpHomeLabel">HOME 50%</span>
+                  </div>
+                  <div id="winprobChart" class="winprob-svg-wrap"></div>
+                </div>
+                <div class="scoring-summary-box">
+                  <div class="sub-heading">Scoring Summary</div>
+                  <div class="scoring-list" id="scoringList"></div>
+                </div>
+              </div>
+            </div>
+            <div class="tab-pane" id="tabStats">
+              <div class="stats-grid" id="teamStatsGrid"></div>
+            </div>
+            <div class="tab-pane" id="tabLeaders">
+              <div class="leaders-grid" id="gameLeadersGrid"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT RAIL: LOCAL MEDIA PLAYER + PLAY-BY-PLAY -->
+      <aside class="gamecast-rail" id="gamecastRail">
+        <!-- DOCKABLE LOCAL MEDIA & TUNER MODULE -->
+        <div class="media-dock-anchor" id="mediaDockAnchor">
+          <section class="media-panel" id="mediaPanel">
+            <div class="media-header" id="mediaDragHandle">
+              <div class="media-title-group">
+                <span class="media-status-dot" id="mediaStatusDot"></span>
+                <h2 class="media-title">Local Tuner &amp; Audio</h2>
+                <span class="media-active-badge hidden" id="mediaActiveBadge"></span>
+              </div>
+              <div class="media-header-actions">
+                <button class="mini-btn" id="toggleAudioOnlyBtn" title="Switch between Video and Audio-Only Radio mode">
+                  Audio Only
+                </button>
+                <button class="mini-btn" id="togglePipBtn" title="Detach / Dock floating PiP player">
+                  Pop Out
+                </button>
+                <button class="mini-btn" id="stopMediaBtn" title="Stop active stream">
+                  Stop
+                </button>
+              </div>
+            </div>
+
+            <!-- Video / Audio Viewport -->
+            <div class="media-viewport" id="mediaViewport">
+              <video id="mediaVideo" playsinline controls></video>
+              <audio id="mediaAudio"></audio>
+
+              <!-- Audio-Only Visualizer Overlay -->
+              <div class="audio-visualizer-overlay hidden" id="audioVisualizerOverlay">
+                <div class="audio-station-info">
+                  <span class="audio-pill">AUDIO ONLY · STORM BYPASS</span>
+                  <div class="audio-channel-name" id="audioChannelName">No Stream Active</div>
+                  <div class="audio-channel-sub" id="audioChannelSub">Select a Jellyfin, Plex, HDHomeRun, or Radio stream below</div>
+                </div>
+                <canvas id="audioWaveCanvas" width="360" height="64"></canvas>
+              </div>
+
+              <!-- Idle / Empty State -->
+              <div class="media-empty-overlay" id="mediaEmptyOverlay">
+                <div class="empty-headline">Local Lab Broadcast Feed</div>
+                <p class="empty-desc">Fold in live TV video or audio-only commentary from your Jellyfin, Plex DVR, HDHomeRun, or radio stream.</p>
+                <div class="empty-actions">
+                  <button class="btn-primary-sm" id="emptyConfigureBtn">Connect Jellyfin / Plex</button>
+                  <button class="btn-ghost-sm" id="emptyDirectBtn">Paste Stream URL</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- LIVE SYNC DELAY ENGINE -->
+            <div class="sync-control-box" id="syncControlBox">
+              <div class="sync-top-row">
+                <span class="sync-label">STREAM / DATA SYNC</span>
+                <span class="sync-readout" id="syncReadout">0s (Real-Time)</span>
+              </div>
+              <div class="sync-slider-row">
+                <button class="nudge-btn" data-nudge="-5" title="Delay audio 5s">-5s</button>
+                <button class="nudge-btn" data-nudge="-1" title="Delay audio 1s (Key: [)">-1s</button>
+                <input type="range" id="syncOffsetSlider" min="-30" max="45" step="1" value="0" aria-label="Sync delay offset in seconds" />
+                <button class="nudge-btn" data-nudge="1" title="Delay graphics 1s (Key: ])">+1s</button>
+                <button class="nudge-btn" data-nudge="5" title="Delay graphics 5s">+5s</button>
+                <button class="nudge-btn reset" id="syncResetBtn" title="Reset sync to 0s">0</button>
+              </div>
+              <div class="sync-hint-row">
+                <span id="syncHintText">← Delay local audio (OTA ahead) &nbsp;|&nbsp; Delay graphics (HLS behind) →</span>
+              </div>
+            </div>
+
+            <!-- SOURCE & CHANNEL PICKER -->
+            <div class="media-picker">
+              <div class="source-tabs" role="tablist">
+                <button class="source-tab active" data-source="jellyfin">Jellyfin</button>
+                <button class="source-tab" data-source="plex">Plex</button>
+                <button class="source-tab" data-source="hdhomerun">HDHR / M3U</button>
+                <button class="source-tab" data-source="direct">URL / Radio</button>
+              </div>
+
+              <div class="channel-picker-body" id="channelPickerBody">
+                <div class="channel-list" id="channelList"></div>
+
+                <!-- Direct URL / Radio Input Pane -->
+                <div class="direct-url-pane hidden" id="directUrlPane">
+                  <div class="direct-input-row">
+                    <input type="url" id="directStreamInput" placeholder="http://192.168.1.x/...m3u8 or Icecast .mp3/.aac URL" />
+                    <button class="btn-primary-sm" id="playDirectBtn">Play</button>
+                  </div>
+                  <div class="direct-options-row">
+                    <label class="checkbox-inline">
+                      <input type="checkbox" id="directAudioCheckbox" /> Audio-only stream
+                    </label>
+                    <button class="link-btn" id="savePresetBtn">+ Save Preset</button>
+                    <button class="link-btn" id="testToneBtn">Test Sync Tone</button>
+                  </div>
+                  <div class="preset-list" id="presetList"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- PLAY-BY-PLAY & DRIVE INSPECTOR -->
+        <section class="pbp-panel" id="pbpPanel">
+          <div class="pbp-header">
+            <h2 class="pbp-title">Play-by-Play</h2>
+            <select id="driveSelect" class="drive-select" aria-label="Select Drive"></select>
+          </div>
+          <div class="drive-summary-strip" id="driveSummaryStrip"></div>
+          <div class="pbp-list" id="pbpList"></div>
+        </section>
+      </aside>
+    </section>
+
+    <!-- ============================================ -->
+    <!-- VIEW 2: MULTI-GAME REDZONE WALL              -->
+    <!-- ============================================ -->
+    <section class="redzone-view hidden" id="redzoneView">
+      <div class="redzone-toolbar">
+        <div class="redzone-title-wrap">
+          <h2>Multi-Game RedZone Wall</h2>
+          <span class="redzone-count" id="redzoneCount">0 Live Games</span>
+        </div>
+        <div class="redzone-controls">
+          <label class="checkbox-inline">
+            <input type="checkbox" id="rzOnlyLiveToggle" /> Active &amp; Upcoming Only
+          </label>
+          <button class="btn-ghost-sm" id="rzPopMediaBtn">Show Floating Tuner</button>
+        </div>
+      </div>
+      <div class="redzone-grid" id="redzoneGrid"></div>
+    </section>
+
+  </main>
+
+  <!-- TUNERS & HOMELAB CONFIGURATION MODAL -->
+  <div class="modal-backdrop hidden" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="settingsTitle">Homelab Media &amp; Tuner Connections</h2>
+          <p class="modal-sub">Saved locally on the FieldCast server in <code>data/config.json</code>. Credentials stay server-side.</p>
+        </div>
+        <button class="icon-btn icon-only" id="closeSettingsBtn" aria-label="Close settings">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <!-- Chromebook Android App Engine (shown only inside APK) -->
+        <div class="config-section hidden" id="androidEngineSection">
+          <div class="config-section-head">
+            <h3>Chromebook App Engine</h3>
+            <span class="broadcast-chip" id="androidModeBadge">STANDALONE</span>
+          </div>
+          <p class="modal-sub">By default FieldCast runs its own built-in ESPN &amp; tuner proxy right on your Chromebook. Optionally point it to a Docker FieldCast server on your LAN to share settings across devices.</p>
+          <div class="form-grid-2">
+            <label class="field-label">
+              <span>Remote FieldCast Lab URL (leave blank for standalone)</span>
+              <input type="url" id="cfgRemoteServerUrl" placeholder="http://192.168.1.10:3000" />
+            </label>
+            <label class="field-label" style="justify-content:flex-end;">
+              <span class="checkbox-inline" style="padding:7px 0;">
+                <input type="checkbox" id="cfgKeepScreenOn" checked /> Keep Chromebook screen awake
+              </span>
+            </label>
+          </div>
+          <div class="btn-row">
+            <button class="btn-ghost-sm" id="applyRemoteServerBtn">Apply Server Mode</button>
+            <button class="btn-ghost-sm" id="useStandaloneBtn">Use Built-In Standalone</button>
+          </div>
+        </div>
+
+        <!-- Jellyfin -->
+        <div class="config-section">
+          <div class="config-section-head">
+            <h3>Jellyfin Live TV</h3>
+            <button class="btn-ghost-sm test-conn-btn" data-test="jellyfin">Test Connection</button>
+          </div>
+          <div class="form-grid-2">
+            <label class="field-label">
+              <span>Server URL</span>
+              <input type="url" id="cfgJellyfinUrl" placeholder="http://192.168.1.10:8096" />
+            </label>
+            <label class="field-label">
+              <span>API Key (Dashboard → API Keys)</span>
+              <input type="password" id="cfgJellyfinKey" placeholder="Paste Jellyfin API key" autocomplete="off" />
+            </label>
+          </div>
+          <label class="field-label">
+            <span>User ID (optional — auto-detected if blank)</span>
+            <input type="text" id="cfgJellyfinUser" placeholder="Auto-detect" />
+          </label>
+          <div class="conn-status" id="statusJellyfin"></div>
+        </div>
+
+        <!-- Plex -->
+        <div class="config-section">
+          <div class="config-section-head">
+            <h3>Plex Live TV / DVR</h3>
+            <button class="btn-ghost-sm test-conn-btn" data-test="plex">Test Connection</button>
+          </div>
+          <div class="form-grid-2">
+            <label class="field-label">
+              <span>Server URL</span>
+              <input type="url" id="cfgPlexUrl" placeholder="http://192.168.1.10:32400" />
+            </label>
+            <label class="field-label">
+              <span>X-Plex-Token</span>
+              <input type="password" id="cfgPlexToken" placeholder="Paste X-Plex-Token" autocomplete="off" />
+            </label>
+          </div>
+          <div class="conn-status" id="statusPlex"></div>
+        </div>
+
+        <!-- HDHomeRun & M3U -->
+        <div class="config-section">
+          <div class="config-section-head">
+            <h3>Direct HDHomeRun &amp; M3U Playlist</h3>
+            <div class="btn-row">
+              <button class="btn-ghost-sm test-conn-btn" data-test="hdhomerun">Test HDHR</button>
+              <button class="btn-ghost-sm test-conn-btn" data-test="m3u">Test M3U</button>
+            </div>
+          </div>
+          <div class="form-grid-2">
+            <label class="field-label">
+              <span>HDHomeRun Tuner URL</span>
+              <input type="url" id="cfgHdhrUrl" placeholder="http://192.168.1.50" />
+            </label>
+            <label class="field-label">
+              <span>M3U / IPTV / Radio Playlist URL</span>
+              <input type="url" id="cfgM3uUrl" placeholder="http://192.168.1.20/channels.m3u" />
+            </label>
+          </div>
+          <div class="conn-status" id="statusHdhr"></div>
+          <div class="conn-status" id="statusM3u"></div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <span class="save-feedback" id="saveFeedback"></span>
+        <div class="btn-row">
+          <button class="btn-ghost-sm" id="cancelSettingsBtn">Cancel</button>
+          <button class="btn-primary-sm" id="saveSettingsBtn">Save &amp; Refresh Channels</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="/vendor/hls.min.js"></script>
+  <script src="/js/fieldRenderer.js"></script>
+  <script src="/js/mediaController.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>

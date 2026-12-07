@@ -1,0 +1,219 @@
+package com.fieldcast.chromebook;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.JsPromptResult;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+
+/**
+ * ChromeOS-optimized MainActivity for FieldCast.
+ * Runs a self-contained embedded ESPN + Jellyfin/Plex/HDHomeRun/Radio proxy on 127.0.0.1,
+ * with an optional one-click switch to a remote Docker FieldCast lab server.
+ */
+public class MainActivity extends Activity {
+    private static final String PREFS_NAME = "fieldcast_chromebook_prefs";
+    private static final String KEY_REMOTE_URL = "remote_server_url";
+    private static final String KEY_KEEP_AWAKE = "keep_screen_awake";
+
+    private FrameLayout rootContainer;
+    private WebView webView;
+    private LocalFieldCastServer localServer;
+    private SharedPreferences prefs;
+
+    private View customFullscreenView;
+    private WebChromeClient.CustomViewCallback customViewCallback;
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        applyKeepScreenOn(prefs.getBoolean(KEY_KEEP_AWAKE, true));
+
+        rootContainer = new FrameLayout(this);
+        rootContainer.setBackgroundColor(Color.parseColor("#090D12"));
+        setContentView(rootContainer);
+
+        webView = new WebView(this);
+        webView.setBackgroundColor(Color.parseColor("#090D12"));
+        rootContainer.addView(webView, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ));
+
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setAllowFileAccess(true);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        settings.setUseWideViewPort(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setBuiltInZoomControls(false);
+
+        webView.addJavascriptInterface(new ChromebookBridge(), "FieldCastAndroid");
+
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return false;
+            }
+        });
+
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onShowCustomView(View view, CustomViewCallback callback) {
+                if (customFullscreenView != null) {
+                    callback.onCustomViewHidden();
+                    return;
+                }
+                customFullscreenView = view;
+                customViewCallback = callback;
+                rootContainer.addView(view, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                ));
+                webView.setVisibility(View.GONE);
+                setImmersiveMode(true);
+            }
+
+            @Override
+            public void onHideCustomView() {
+                if (customFullscreenView == null) return;
+                rootContainer.removeView(customFullscreenView);
+                customFullscreenView = null;
+                if (customViewCallback != null) {
+                    customViewCallback.onCustomViewHidden();
+                    customViewCallback = null;
+                }
+                webView.setVisibility(View.VISIBLE);
+                setImmersiveMode(false);
+            }
+
+            @Override
+            public boolean onJsPrompt(WebView view, String url, String message, String defaultValue, JsPromptResult result) {
+                final EditText input = new EditText(MainActivity.this);
+                input.setText(defaultValue);
+                new AlertDialog.Builder(MainActivity.this)
+                    .setTitle("FieldCast")
+                    .setMessage(message)
+                    .setView(input)
+                    .setPositiveButton("Save", (d, w) -> result.confirm(input.getText().toString()))
+                    .setNegativeButton("Cancel", (d, w) -> result.cancel())
+                    .setOnCancelListener(d -> result.cancel())
+                    .show();
+                return true;
+            }
+        });
+
+        // Start embedded FieldCast server on 127.0.0.1
+        localServer = new LocalFieldCastServer(this);
+        try {
+            localServer.start();
+        } catch (Exception e) {
+            Toast.makeText(this, "Failed starting built-in engine: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+
+        loadConfiguredTarget();
+    }
+
+    private void loadConfiguredTarget() {
+        String remote = prefs.getString(KEY_REMOTE_URL, "").trim();
+        if (!remote.isEmpty() && (remote.startsWith("http://") || remote.startsWith("https://"))) {
+            webView.loadUrl(remote);
+        } else {
+            webView.loadUrl("http://127.0.0.1:" + localServer.getPort() + "/");
+        }
+    }
+
+    private void applyKeepScreenOn(boolean keepOn) {
+        if (keepOn) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void setImmersiveMode(boolean enable) {
+        View decor = getWindow().getDecorView();
+        if (enable) {
+            decor.setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            );
+        } else {
+            decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (customFullscreenView != null && webView.getWebChromeClient() != null) {
+            webView.getWebChromeClient().onHideCustomView();
+            return;
+        }
+        if (webView != null && webView.canGoBack()) {
+            webView.goBack();
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (localServer != null) localServer.stop();
+        if (webView != null) webView.destroy();
+        super.onDestroy();
+    }
+
+    private class ChromebookBridge {
+        @JavascriptInterface
+        public String getRemoteServerUrl() {
+            return prefs.getString(KEY_REMOTE_URL, "");
+        }
+
+        @JavascriptInterface
+        public void setRemoteServerUrl(String url) {
+            String clean = url == null ? "" : url.trim();
+            prefs.edit().putString(KEY_REMOTE_URL, clean).apply();
+            runOnUiThread(() -> {
+                Toast.makeText(
+                    MainActivity.this,
+                    clean.isEmpty() ? "Switched to Built-In Chromebook Engine" : ("Connecting to " + clean),
+                    Toast.LENGTH_SHORT
+                ).show();
+                loadConfiguredTarget();
+            });
+        }
+
+        @JavascriptInterface
+        public boolean getKeepScreenOn() {
+            return prefs.getBoolean(KEY_KEEP_AWAKE, true);
+        }
+
+        @JavascriptInterface
+        public void setKeepScreenOn(boolean keepOn) {
+            prefs.edit().putBoolean(KEY_KEEP_AWAKE, keepOn).apply();
+            runOnUiThread(() -> applyKeepScreenOn(keepOn));
+        }
+    }
+}

@@ -1,0 +1,125 @@
+const fs = require('fs');
+const path = require('path');
+
+const DATA_DIR = path.join(__dirname, '..', '..', 'data');
+const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
+
+function parseEnvPresets(raw) {
+  if (!raw) return [];
+  return raw.split(',').map((entry, idx) => {
+    const [name, url, mediaType] = entry.split('|').map(s => (s || '').trim());
+    if (!url) return null;
+    return {
+      id: `env-preset-${idx}`,
+      name: name || `Stream ${idx + 1}`,
+      url,
+      mediaType: mediaType === 'audio' ? 'audio' : 'video'
+    };
+  }).filter(Boolean);
+}
+
+function defaultConfig() {
+  return {
+    jellyfin: {
+      url: (process.env.JELLYFIN_URL || '').replace(/\/+$/, ''),
+      apiKey: process.env.JELLYFIN_API_KEY || '',
+      userId: process.env.JELLYFIN_USER_ID || ''
+    },
+    plex: {
+      url: (process.env.PLEX_URL || '').replace(/\/+$/, ''),
+      token: process.env.PLEX_TOKEN || ''
+    },
+    hdhomerun: {
+      url: (process.env.HDHOMERUN_URL || '').replace(/\/+$/, '')
+    },
+    m3u: {
+      url: process.env.M3U_URL || ''
+    },
+    presets: parseEnvPresets(process.env.LOCAL_PRESETS),
+    networkBindings: {} // e.g. { "CBS": { source: "jellyfin", channelId: "...", name: "CBS 4.1" } }
+  };
+}
+
+function loadConfig() {
+  const base = defaultConfig();
+  try {
+    if (fs.existsSync(CONFIG_PATH)) {
+      const file = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
+      return {
+        jellyfin: { ...base.jellyfin, ...(file.jellyfin || {}) },
+        plex: { ...base.plex, ...(file.plex || {}) },
+        hdhomerun: { ...base.hdhomerun, ...(file.hdhomerun || {}) },
+        m3u: { ...base.m3u, ...(file.m3u || {}) },
+        presets: Array.isArray(file.presets) ? file.presets : base.presets,
+        networkBindings: { ...base.networkBindings, ...(file.networkBindings || {}) }
+      };
+    }
+  } catch (err) {
+    console.warn('[ConfigStore] Failed reading config.json, using defaults:', err.message);
+  }
+  return base;
+}
+
+function saveConfig(partial) {
+  const current = loadConfig();
+  const next = {
+    jellyfin: {
+      url: (partial.jellyfin?.url ?? current.jellyfin.url).trim().replace(/\/+$/, ''),
+      apiKey: partial.jellyfin?.apiKey === '***SET***'
+        ? current.jellyfin.apiKey
+        : (partial.jellyfin?.apiKey ?? current.jellyfin.apiKey).trim(),
+      userId: (partial.jellyfin?.userId ?? current.jellyfin.userId).trim()
+    },
+    plex: {
+      url: (partial.plex?.url ?? current.plex.url).trim().replace(/\/+$/, ''),
+      token: partial.plex?.token === '***SET***'
+        ? current.plex.token
+        : (partial.plex?.token ?? current.plex.token).trim()
+    },
+    hdhomerun: {
+      url: (partial.hdhomerun?.url ?? current.hdhomerun.url).trim().replace(/\/+$/, '')
+    },
+    m3u: {
+      url: (partial.m3u?.url ?? current.m3u.url).trim()
+    },
+    presets: Array.isArray(partial.presets) ? partial.presets : current.presets,
+    networkBindings: partial.networkBindings
+      ? { ...current.networkBindings, ...partial.networkBindings }
+      : current.networkBindings
+  };
+
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(CONFIG_PATH, JSON.stringify(next, null, 2), 'utf8');
+  return next;
+}
+
+function getSafeConfigForClient() {
+  const cfg = loadConfig();
+  return {
+    jellyfin: {
+      url: cfg.jellyfin.url,
+      hasApiKey: Boolean(cfg.jellyfin.apiKey),
+      apiKey: cfg.jellyfin.apiKey ? '***SET***' : '',
+      userId: cfg.jellyfin.userId
+    },
+    plex: {
+      url: cfg.plex.url,
+      hasToken: Boolean(cfg.plex.token),
+      token: cfg.plex.token ? '***SET***' : ''
+    },
+    hdhomerun: {
+      url: cfg.hdhomerun.url
+    },
+    m3u: {
+      url: cfg.m3u.url
+    },
+    presets: cfg.presets,
+    networkBindings: cfg.networkBindings
+  };
+}
+
+module.exports = {
+  loadConfig,
+  saveConfig,
+  getSafeConfigForClient
+};

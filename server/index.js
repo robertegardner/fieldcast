@@ -1,0 +1,290 @@
+const path = require('path');
+const fs = require('fs');
+const express = require('express');
+const cors = require('cors');
+
+const { getAdapter, listSports } = require('./adapters');
+const { loadConfig, saveConfig, getSafeConfigForClient } = require('./media/configStore');
+const jellyfin = require('./media/jellyfin');
+const plex = require('./media/plex');
+const hdhomerun = require('./media/hdhomerun');
+const {
+  handleHlsProxy,
+  handleDirectStreamProxy,
+  handleImageProxy,
+  makeProxyHref
+} = require('./media/streamProxy');
+
+// Load .env if present (minimal zero-dep loader)
+const envPath = path.join(__dirname, '..', '.env');
+if (fs.existsSync(envPath)) {
+  const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
+  for (const line of lines) {
+    const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
+    if (m && process.env[m[1]] === undefined) {
+      process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
+    }
+  }
+}
+
+const app = express();
+const PORT = Number(process.env.PORT || 3000);
+const HOST = process.env.HOST || '0.0.0.0';
+
+app.use(cors());
+app.use(express.json({ limit: '1mb' }));
+
+// Health check
+app.get('/api/health', (req, res) => {
+  res.json({
+    ok: true,
+    service: 'fieldcast',
+    uptimeSec: Math.round(process.uptime()),
+    timestamp: new Date().toISOString()
+  });
+});
+
+// ========================
+// SPORTS DATA API
+// ========================
+
+app.get('/api/sports', (req, res) => {
+  res.json({ sports: listSports() });
+});
+
+app.get('/api/sports/:sport/scoreboard', async (req, res) => {
+  const adapter = getAdapter(req.params.sport);
+  if (!adapter) {
+    return res.status(404).json({ error: `Sport '${req.params.sport}' is not yet supported.` });
+  }
+  const mode = req.query.mode === 'demo' ? 'demo' : 'live';
+  const dates = req.query.dates ? String(req.query.dates) : null;
+  try {
+    const data = await adapter.getScoreboard({ mode, dates });
+    res.json(data);
+  } catch (err) {
+    res.status(502).json({ error: `Failed to fetch ${adapter.name} scoreboard: ${err.message}` });
+  }
+});
+
+app.get('/api/sports/:sport/games/:eventId', async (req, res) => {
+  const adapter = getAdapter(req.params.sport);
+  if (!adapter) {
+    return res.status(404).json({ error: `Sport '${req.params.sport}' is not yet supported.` });
+  }
+  const mode = req.query.mode === 'demo' ? 'demo' : 'live';
+  try {
+    const data = await adapter.getGameSummary(req.params.eventId, { mode });
+    res.json(data);
+  } catch (err) {
+    res.status(502).json({ error: `Failed to fetch game summary: ${err.message}` });
+  }
+});
+
+// ========================
+// HOMELAB MEDIA & TUNER API
+// ========================
+
+app.get('/api/media/config', (req, res) => {
+  res.json(getSafeConfigForClient());
+});
+
+app.put('/api/media/config', (req, res) => {
+  try {
+    saveConfig(req.body || {});
+    res.json({ ok: true, config: getSafeConfigForClient() });
+  } catch (err) {
+    res.status(500).json({ error: `Failed to save config: ${err.message}` });
+  }
+});
+
+app.post('/api/media/test', async (req, res) => {
+  const { source, config: override } = req.body || {};
+  const saved = loadConfig();
+
+  try {
+    if (source === 'jellyfin') {
+      const cfg = {
+        url: (override?.url ?? saved.jellyfin.url).replace(/\/+$/, ''),
+        apiKey: override?.apiKey === '***SET***' ? saved.jellyfin.apiKey : (override?.apiKey ?? saved.jellyfin.apiKey),
+        userId: override?.userId ?? saved.jellyfin.userId
+      };
+      return res.json(await jellyfin.testConnection(cfg));
+    }
+    if (source === 'plex') {
+      const cfg = {
+        url: (override?.url ?? saved.plex.url).replace(/\/+$/, ''),
+        token: override?.token === '***SET***' ? saved.plex.token : (override?.token ?? saved.plex.token)
+      };
+      return res.json(await plex.testConnection(cfg));
+    }
+    if (source === 'hdhomerun') {
+      const url = (override?.url ?? saved.hdhomerun.url).replace(/\/+$/, '');
+      return res.json(await hdhomerun.testHdHomeRun(url));
+    }
+    if (source === 'm3u') {
+      const url = override?.url ?? saved.m3u.url;
+      if (!url) return res.json({ ok: false, error: 'M3U URL is required.' });
+      const result = await hdhomerun.listM3uChannels(url);
+      return res.json({ ok: true, channelCount: result.channels.length });
+    }
+    return res.status(400).json({ ok: false, error: `Unknown source '${source}'` });
+  } catch (err) {
+    return res.json({ ok: false, error: err.message });
+  }
+});
+
+app.get('/api/media/channels', async (req, res) => {
+  const cfg = loadConfig();
+  const sources = {
+    jellyfin: { configured: Boolean(cfg.jellyfin.url && cfg.jellyfin.apiKey), channels: [], error: null },
+    plex: { configured: Boolean(cfg.plex.url && cfg.plex.token), channels: [], error: null },
+    hdhomerun: { configured: Boolean(cfg.hdhomerun.url), channels: [], error: null },
+    m3u: { configured: Boolean(cfg.m3u.url), channels: [], error: null },
+    presets: {
+      configured: cfg.presets.length > 0,
+      channels: cfg.presets.map(p => ({
+        id: p.id,
+        source: 'preset',
+        number: '',
+        name: p.name,
+        networkTag: '',
+        isSportsLikely: true,
+        currentProgram: p.mediaType === 'audio' ? 'Live Audio / Radio Preset' : 'Saved Stream Preset',
+        mediaType: p.mediaType || 'video',
+        streamUrl: p.url
+      })),
+      error: null
+    }
+  };
+
+  await Promise.all([
+    sources.jellyfin.configured
+      ? jellyfin.listChannels(cfg)
+          .then(r => { sources.jellyfin.channels = r.channels; })
+          .catch(err => { sources.jellyfin.error = err.message; })
+      : Promise.resolve(),
+    sources.plex.configured
+      ? plex.listChannels(cfg)
+          .then(r => { sources.plex.channels = r.channels; })
+          .catch(err => { sources.plex.error = err.message; })
+      : Promise.resolve(),
+    sources.hdhomerun.configured
+      ? hdhomerun.listHdHomeRunChannels(cfg.hdhomerun.url)
+          .then(r => { sources.hdhomerun.channels = r.channels; })
+          .catch(err => { sources.hdhomerun.error = err.message; })
+      : Promise.resolve(),
+    sources.m3u.configured
+      ? hdhomerun.listM3uChannels(cfg.m3u.url)
+          .then(r => { sources.m3u.channels = r.channels; })
+          .catch(err => { sources.m3u.error = err.message; })
+      : Promise.resolve()
+  ]);
+
+  res.json({
+    sources,
+    networkBindings: cfg.networkBindings || {}
+  });
+});
+
+app.post('/api/media/tune', async (req, res) => {
+  const { source, channelId, streamUrl, mode = 'video', mediaType } = req.body || {};
+  const cfg = loadConfig();
+
+  try {
+    if (source === 'jellyfin') {
+      if (!cfg.jellyfin.url || !cfg.jellyfin.apiKey) {
+        return res.status(400).json({ error: 'Jellyfin is not configured.' });
+      }
+      const stream = await jellyfin.buildStreamUrl(cfg.jellyfin, channelId, mode);
+      return res.json({
+        ok: true,
+        source: 'jellyfin',
+        mode,
+        streamType: stream.isHls ? 'hls' : 'direct',
+        playbackUrl: stream.isHls
+          ? makeProxyHref(stream.upstreamUrl, 'jellyfin')
+          : `/api/media/proxy/stream?source=jellyfin&url=${encodeURIComponent(stream.upstreamUrl)}`
+      });
+    }
+
+    if (source === 'plex') {
+      if (!cfg.plex.url || !cfg.plex.token) {
+        return res.status(400).json({ error: 'Plex is not configured.' });
+      }
+      const stream = await plex.buildStreamUrl(cfg.plex, channelId, mode);
+      return res.json({
+        ok: true,
+        source: 'plex',
+        mode,
+        streamType: 'hls',
+        playbackUrl: makeProxyHref(stream.upstreamUrl, 'plex')
+      });
+    }
+
+    if (source === 'hdhomerun' || source === 'm3u' || source === 'preset' || source === 'direct') {
+      if (!streamUrl) {
+        return res.status(400).json({ error: 'streamUrl is required.' });
+      }
+      const lower = streamUrl.toLowerCase();
+      const isHls = lower.includes('.m3u8');
+      const isAudio = mode === 'audio' || mediaType === 'audio' || /\.(mp3|aac|ogg|m4a|opus)(\?|$)/.test(lower);
+
+      if (isHls) {
+        return res.json({
+          ok: true,
+          source,
+          mode,
+          streamType: 'hls',
+          playbackUrl: makeProxyHref(streamUrl, 'direct')
+        });
+      }
+
+      return res.json({
+        ok: true,
+        source,
+        mode,
+        streamType: isAudio ? 'audio' : 'direct',
+        playbackUrl: `/api/media/proxy/stream?source=direct&url=${encodeURIComponent(streamUrl)}`
+      });
+    }
+
+    return res.status(400).json({ error: `Unsupported media source '${source}'` });
+  } catch (err) {
+    res.status(502).json({ error: err.message });
+  }
+});
+
+// Stream & image proxies
+app.get('/api/media/proxy/hls', handleHlsProxy);
+app.get('/api/media/proxy/stream', handleDirectStreamProxy);
+app.get('/api/media/proxy/image', handleImageProxy);
+
+// Direct download of the built Chromebook Android APK
+app.get('/downloads/fieldcast-chromebook.apk', (req, res) => {
+  const apkPath = path.join(__dirname, '..', 'dist', 'fieldcast-chromebook-v1.0.0.apk');
+  if (!fs.existsSync(apkPath)) {
+    return res.status(404).json({ error: 'Chromebook APK not built yet.' });
+  }
+  res.download(apkPath, 'fieldcast-chromebook-v1.0.0.apk');
+});
+
+// Local vendor bundle (offline-friendly HLS.js)
+app.get('/vendor/hls.min.js', (req, res) => {
+  res.sendFile(path.join(__dirname, '..', 'node_modules', 'hls.js', 'dist', 'hls.min.js'));
+});
+
+// Frontend static files
+app.use(express.static(path.join(__dirname, '..', 'public')));
+
+// SPA fallback
+app.get('*', (req, res) => {
+  if (req.path.startsWith('/api/')) {
+    return res.status(404).json({ error: 'API route not found' });
+  }
+  res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
+});
+
+app.listen(PORT, HOST, () => {
+  console.log(`FieldCast server running on http://${HOST}:${PORT}`);
+});

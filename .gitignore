@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+
+# Environment & runtime config (contains Jellyfin/Plex tokens)
+.env
+data/*
+!data/.gitkeep
+
+# Android / Gradle build outputs & local SDK path
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
