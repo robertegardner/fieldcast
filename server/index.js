@@ -15,6 +15,7 @@ const {
   handleImageProxy,
   makeProxyHref
 } = require('./media/streamProxy');
+const transcoder = require('./media/transcoder');
 
 // Load .env if present (minimal zero-dep loader)
 const envPath = path.join(__dirname, '..', '.env');
@@ -43,6 +44,7 @@ app.get('/api/health', (req, res) => {
     ok: true,
     service: 'fieldcast',
     port: activePort,
+    ffmpeg: transcoder.hasFfmpeg(),
     uptimeSec: Math.round(process.uptime()),
     timestamp: new Date().toISOString()
   });
@@ -195,6 +197,9 @@ app.post('/api/media/tune', async (req, res) => {
   const { source, channelId, streamUrl, mode = 'video', mediaType } = req.body || {};
   const cfg = loadConfig();
 
+  // Release any previous FFmpeg transcode session immediately before tuning
+  transcoder.stopAllSessions();
+
   try {
     if (source === 'jellyfin') {
       if (!cfg.jellyfin.url || !cfg.jellyfin.apiKey) {
@@ -244,6 +249,34 @@ app.post('/api/media/tune', async (req, res) => {
         });
       }
 
+      // HDHomeRun & raw MPEG-TS streams (MPEG-2/HEVC + AC-3) cannot play natively in HTML5 <video>/<audio>;
+      // transcode on the fly via FFmpeg into browser-native HLS (video) or stereo MP3 (audio-only).
+      if (transcoder.needsTranscodeForBrowser(source, streamUrl)) {
+        if (!transcoder.hasFfmpeg()) {
+          return res.status(500).json({
+            error: 'Direct HDHomeRun/MPEG-TS playback requires ffmpeg on the FieldCast server. Rebuild the Docker container (ffmpeg is bundled) or install ffmpeg, or tune via Jellyfin/Plex.'
+          });
+        }
+        if (mode === 'audio') {
+          return res.json({
+            ok: true,
+            source,
+            mode: 'audio',
+            streamType: 'audio',
+            playbackUrl: `/api/media/proxy/audio?url=${encodeURIComponent(streamUrl)}`
+          });
+        }
+        const session = await transcoder.startHlsSession(streamUrl);
+        return res.json({
+          ok: true,
+          source,
+          mode: 'video',
+          streamType: 'hls',
+          sessionId: session.sessionId,
+          playbackUrl: session.playlistUrl
+        });
+      }
+
       return res.json({
         ok: true,
         source,
@@ -259,7 +292,16 @@ app.post('/api/media/tune', async (req, res) => {
   }
 });
 
-// Stream & image proxies
+app.post('/api/media/stop', (req, res) => {
+  const sessionId = req.body?.sessionId;
+  if (sessionId) transcoder.stopSession(sessionId);
+  else transcoder.stopAllSessions();
+  res.json({ ok: true });
+});
+
+// Stream, transcoder & image proxies
+app.get('/api/media/transcode/:sessionId/:filename', transcoder.serveHlsFile);
+app.get('/api/media/proxy/audio', transcoder.handleAudioTranscodeProxy);
 app.get('/api/media/proxy/hls', handleHlsProxy);
 app.get('/api/media/proxy/stream', handleDirectStreamProxy);
 app.get('/api/media/proxy/image', handleImageProxy);
@@ -320,3 +362,10 @@ function startServer(port, attempt = 0) {
 }
 
 startServer(PREFERRED_PORT);
+
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, () => {
+    transcoder.stopAllSessions();
+    process.exit(0);
+  });
+}

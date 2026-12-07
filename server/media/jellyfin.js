@@ -7,19 +7,31 @@
 
 const SPORTS_HINTS = ['cbs', 'fox', 'nbc', 'abc', 'espn', 'nfl', 'fs1', 'fs2', 'prime', 'sports', 'cw', 'ion'];
 
+function normalizeUrl(raw) {
+  return String(raw || '')
+    .trim()
+    .replace(/#.*$/, '')
+    .replace(/\/web(\/index\.html)?\/?$/i, '')
+    .replace(/\/+$/, '');
+}
+
 function jellyfinHeaders(apiKey) {
+  const token = String(apiKey || '').trim();
+  const auth = `MediaBrowser Client="FieldCast", Device="FieldCast Web", DeviceId="fieldcast-homelab", Version="1.0.0", Token="${token}"`;
   return {
-    'X-Emby-Token': apiKey,
-    'X-Emby-Authorization': `MediaBrowser Client="FieldCast", Device="FieldCast Web", DeviceId="fieldcast-homelab", Version="1.0.0", Token="${apiKey}"`,
+    'Authorization': auth,
+    'X-Emby-Authorization': auth,
+    'X-Emby-Token': token,
     'Accept': 'application/json'
   };
 }
 
 async function jfFetch(baseUrl, apiKey, pathAndQuery, timeoutMs = 8000) {
+  const cleanUrl = normalizeUrl(baseUrl);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(`${baseUrl}${pathAndQuery}`, {
+    const res = await fetch(`${cleanUrl}${pathAndQuery}`, {
       signal: controller.signal,
       headers: jellyfinHeaders(apiKey)
     });
@@ -48,12 +60,14 @@ async function resolveUserId(cfg) {
 }
 
 async function testConnection(cfg) {
-  if (!cfg.url || !cfg.apiKey) {
+  const url = normalizeUrl(cfg?.url);
+  const apiKey = String(cfg?.apiKey || '').trim();
+  if (!url || !apiKey) {
     return { ok: false, error: 'Jellyfin URL and API Key are required.' };
   }
   try {
-    const info = await jfFetch(cfg.url, cfg.apiKey, '/System/Info');
-    const userId = await resolveUserId(cfg);
+    const info = await jfFetch(url, apiKey, '/System/Info');
+    const userId = await resolveUserId({ ...cfg, url, apiKey });
     return {
       ok: true,
       serverName: info.ServerName || 'Jellyfin Server',
@@ -78,10 +92,11 @@ function detectNetworkTag(name, currentProgram) {
 }
 
 async function listChannels(cfg) {
-  if (!cfg.url || !cfg.apiKey) {
+  const baseUrl = normalizeUrl(cfg?.url);
+  if (!baseUrl || !cfg?.apiKey) {
     return { configured: false, channels: [] };
   }
-  const userId = await resolveUserId(cfg);
+  const userId = await resolveUserId({ ...cfg, url: baseUrl });
   const qs = new URLSearchParams({
     AddCurrentProgram: 'true',
     EnableImageTypes: 'Primary',
@@ -89,7 +104,7 @@ async function listChannels(cfg) {
   });
   if (userId) qs.set('UserId', userId);
 
-  const data = await jfFetch(cfg.url, cfg.apiKey, `/LiveTv/Channels?${qs.toString()}`);
+  const data = await jfFetch(baseUrl, cfg.apiKey, `/LiveTv/Channels?${qs.toString()}`);
   const items = data.Items || [];
 
   const channels = items.map(ch => {
@@ -110,7 +125,7 @@ async function listChannels(cfg) {
       currentProgram: episodeTitle ? `${currentProg}: ${episodeTitle}` : currentProg,
       channelType: ch.ChannelType || 'TV',
       logoUrl: ch.ImageTags?.Primary
-        ? `/api/media/proxy/image?source=jellyfin&url=${encodeURIComponent(`${cfg.url}/Items/${ch.Id}/Images/Primary?maxWidth=120`)}`
+        ? `/api/media/proxy/image?source=jellyfin&url=${encodeURIComponent(`${baseUrl}/Items/${ch.Id}/Images/Primary?maxWidth=120`)}`
         : ''
     };
   });
@@ -129,21 +144,30 @@ async function listChannels(cfg) {
  * or direct HLS master.m3u8 transcode endpoint.
  */
 async function buildStreamUrl(cfg, channelId, mode = 'video') {
-  const userId = await resolveUserId(cfg);
+  const baseUrl = normalizeUrl(cfg?.url);
+  const userId = await resolveUserId({ ...cfg, url: baseUrl });
   const deviceId = 'fieldcast-homelab-player';
   const playSessionId = `fc-${Date.now()}`;
 
-  // Try requesting PlaybackInfo first so Jellyfin opens the Live TV tuner cleanly
+  // Request PlaybackInfo with DirectPlay disabled so Jellyfin opens the Live TV tuner
+  // and returns a browser-compatible H.264 + AAC HLS transcode URL.
   let mediaSourceId = channelId;
   let liveStreamId = '';
 
   try {
     const body = {
       UserId: userId || undefined,
+      IsPlayback: true,
       AutoOpenLiveStream: true,
+      EnableDirectPlay: false,
+      EnableDirectStream: false,
+      EnableTranscoding: true,
+      AllowVideoStreamCopy: false,
+      AllowAudioStreamCopy: false,
       DeviceProfile: {
         Name: 'FieldCast HLS',
         MaxStreamingBitrate: mode === 'audio' ? 256000 : 8000000,
+        DirectPlayProfiles: [],
         TranscodingProfiles: [
           {
             Container: 'ts',
@@ -151,20 +175,25 @@ async function buildStreamUrl(cfg, channelId, mode = 'video') {
             AudioCodec: 'aac,mp3',
             VideoCodec: 'h264',
             Protocol: 'hls',
-            Context: 'Streaming'
+            Context: 'Streaming',
+            MaxAudioChannels: '2',
+            MinSegments: 1,
+            BreakOnNonKeyFrames: true
           },
           {
             Container: 'aac',
             Type: 'Audio',
             AudioCodec: 'aac',
             Protocol: 'hls',
-            Context: 'Streaming'
+            Context: 'Streaming',
+            MaxAudioChannels: '2'
           }
         ]
       }
     };
 
-    const res = await fetch(`${cfg.url}/Items/${encodeURIComponent(channelId)}/PlaybackInfo`, {
+    const playbackQs = userId ? `?UserId=${encodeURIComponent(userId)}` : '';
+    const res = await fetch(`${baseUrl}/Items/${encodeURIComponent(channelId)}/PlaybackInfo${playbackQs}`, {
       method: 'POST',
       headers: {
         ...jellyfinHeaders(cfg.apiKey),
@@ -179,8 +208,7 @@ async function buildStreamUrl(cfg, channelId, mode = 'video') {
       if (ms?.TranscodingUrl) {
         const transUrl = ms.TranscodingUrl.startsWith('http')
           ? ms.TranscodingUrl
-          : `${cfg.url}${ms.TranscodingUrl}`;
-        // If audio-only requested, append audio transcode hint or use audio endpoint
+          : `${baseUrl}${ms.TranscodingUrl}`;
         if (mode !== 'audio') {
           return { upstreamUrl: transUrl, isHls: transUrl.includes('.m3u8'), headers: jellyfinHeaders(cfg.apiKey) };
         }
@@ -208,11 +236,11 @@ async function buildStreamUrl(cfg, channelId, mode = 'video') {
       MaxWidth: '160',
       MaxHeight: '90',
       Framerate: '5',
-      api_key: cfg.apiKey
+      ApiKey: cfg.apiKey
     });
     if (liveStreamId) qs.set('LiveStreamId', liveStreamId);
     return {
-      upstreamUrl: `${cfg.url}/Videos/${encodeURIComponent(channelId)}/master.m3u8?${qs.toString()}`,
+      upstreamUrl: `${baseUrl}/Videos/${encodeURIComponent(channelId)}/master.m3u8?${qs.toString()}`,
       isHls: true,
       headers: jellyfinHeaders(cfg.apiKey)
     };
@@ -226,21 +254,23 @@ async function buildStreamUrl(cfg, channelId, mode = 'video') {
     AudioCodec: 'aac',
     VideoBitrate: '6000000',
     AudioBitrate: '192000',
+    MaxAudioChannels: '2',
     MaxWidth: '1920',
     MaxHeight: '1080',
     SegmentContainer: 'ts',
-    api_key: cfg.apiKey
+    ApiKey: cfg.apiKey
   });
   if (liveStreamId) qs.set('LiveStreamId', liveStreamId);
 
   return {
-    upstreamUrl: `${cfg.url}/Videos/${encodeURIComponent(channelId)}/master.m3u8?${qs.toString()}`,
+    upstreamUrl: `${baseUrl}/Videos/${encodeURIComponent(channelId)}/master.m3u8?${qs.toString()}`,
     isHls: true,
     headers: jellyfinHeaders(cfg.apiKey)
   };
 }
 
 module.exports = {
+  normalizeUrl,
   jellyfinHeaders,
   testConnection,
   listChannels,

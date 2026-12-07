@@ -64,7 +64,11 @@ function saveConfig(partial) {
   const current = loadConfig();
   const next = {
     jellyfin: {
-      url: (partial.jellyfin?.url ?? current.jellyfin.url).trim().replace(/\/+$/, ''),
+      url: (partial.jellyfin?.url ?? current.jellyfin.url)
+        .trim()
+        .replace(/#.*$/, '')
+        .replace(/\/web(\/index\.html)?\/?$/i, '')
+        .replace(/\/+$/, ''),
       apiKey: partial.jellyfin?.apiKey === '***SET***'
         ? current.jellyfin.apiKey
         : (partial.jellyfin?.apiKey ?? current.jellyfin.apiKey).trim(),

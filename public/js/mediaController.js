@@ -18,6 +18,7 @@ window.MediaController = (function () {
   let networkBindings = {};
   let currentGameBroadcasts = [];
   let currentChannel = null;
+  let activeSessionId = null;
   let audioOnlyMode = false;
   let isPip = false;
   let syncOffsetSec = 0;
@@ -401,7 +402,28 @@ window.MediaController = (function () {
     toastCb('Playing 2s sync calibration pulse through DelayNode.');
   }
 
+  function releaseServerSession(useBeacon = false) {
+    if (!activeSessionId) return;
+    const payload = JSON.stringify({ sessionId: activeSessionId });
+    activeSessionId = null;
+    try {
+      if (useBeacon && navigator.sendBeacon) {
+        navigator.sendBeacon('/api/media/stop', new Blob([payload], { type: 'application/json' }));
+      } else {
+        fetch('/api/media/stop', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: payload,
+          keepalive: true
+        }).catch(() => {});
+      }
+    } catch {}
+  }
+
+  window.addEventListener('pagehide', () => releaseServerSession(true));
+
   function stopPlayback() {
+    releaseServerSession(false);
     if (hlsInstance) {
       hlsInstance.destroy();
       hlsInstance = null;
@@ -435,7 +457,9 @@ window.MediaController = (function () {
     els.activeBadge.textContent = channel.name || 'Tuning...';
     els.activeBadge.classList.remove('hidden');
     els.audioChannelName.textContent = channel.name || 'Tuning stream...';
-    els.audioChannelSub.textContent = channel.currentProgram || `${channel.source.toUpperCase()} · ${mode.toUpperCase()}`;
+    els.audioChannelSub.textContent = channel.source === 'hdhomerun'
+      ? `Starting HDHomeRun ${mode === 'audio' ? 'audio' : 'HLS'} stream...`
+      : (channel.currentProgram || `${channel.source.toUpperCase()} · ${mode.toUpperCase()}`);
 
     currentChannel = channel;
     renderChannelPicker();
@@ -458,33 +482,53 @@ window.MediaController = (function () {
         throw new Error(data.error || `Tune failed (HTTP ${res.status})`);
       }
 
+      if (data.sessionId) activeSessionId = data.sessionId;
+
       const targetEl = data.streamType === 'audio' ? els.audio : els.video;
       targetEl.crossOrigin = 'anonymous';
       ensureWebAudioGraph(targetEl);
 
       if (data.streamType === 'hls') {
         if (window.Hls && window.Hls.isSupported()) {
+          let networkRetries = 0;
+          let mediaRetries = 0;
           hlsInstance = new window.Hls({
             lowLatencyMode: true,
             backBufferLength: 30,
             maxBufferLength: 20,
-            liveSyncDurationCount: 3
+            liveSyncDurationCount: 2
           });
           hlsInstance.loadSource(data.playbackUrl);
           hlsInstance.attachMedia(els.video);
           hlsInstance.on(window.Hls.Events.MANIFEST_PARSED, () => {
-            els.video.play().catch(() => {});
+            networkRetries = 0;
+            els.video.play().catch(() => {
+              // If autoplay with audio is blocked after an async transcode start, retry muted
+              els.video.muted = true;
+              els.video.play().catch(() => {});
+              toastCb('Playback started muted (browser autoplay policy). Click unmute in the player.');
+            });
             els.statusDot.className = 'media-status-dot playing';
+            els.audioChannelSub.textContent = channel.currentProgram || `${channel.source.toUpperCase()} · LIVE`;
           });
           hlsInstance.on(window.Hls.Events.ERROR, (_, errData) => {
             if (errData.fatal) {
-              if (errData.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
-                hlsInstance.startLoad();
-              } else if (errData.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
+              if (errData.type === window.Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 3) {
+                networkRetries++;
+                setTimeout(() => hlsInstance?.startLoad(), 1000);
+              } else if (errData.type === window.Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 2) {
+                mediaRetries++;
                 hlsInstance.recoverMediaError();
               } else {
+                const httpCode = errData.response?.code ? ` (HTTP ${errData.response.code})` : '';
+                const msg = `HLS stream error: ${errData.details}${httpCode}`;
                 els.statusDot.className = 'media-status-dot error';
-                toastCb(`HLS stream error: ${errData.details}`);
+                els.audioChannelSub.textContent = msg;
+                toastCb(msg);
+                if (hlsInstance) {
+                  hlsInstance.destroy();
+                  hlsInstance = null;
+                }
               }
             }
           });
@@ -499,6 +543,7 @@ window.MediaController = (function () {
         targetEl.src = data.playbackUrl;
         await targetEl.play();
         els.statusDot.className = 'media-status-dot playing';
+        els.audioChannelSub.textContent = channel.currentProgram || `${channel.source.toUpperCase()} · ${mode.toUpperCase()}`;
       }
 
       toastCb(`Tuned ${channel.name} (${mode === 'audio' ? 'Audio Only' : 'Live Video'})`);

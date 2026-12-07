@@ -136,9 +136,10 @@ public class MediaTunerService {
             if ("jellyfin".equals(source)) {
                 String key = cfg.getJSONObject("jellyfin").optString("apiKey", "");
                 if (!key.isEmpty()) {
+                    String auth = "MediaBrowser Client=\"FieldCast\", Device=\"Chromebook\", DeviceId=\"fieldcast-cb\", Version=\"1.0.0\", Token=\"" + key + "\"";
+                    headers.put("Authorization", auth);
+                    headers.put("X-Emby-Authorization", auth);
                     headers.put("X-Emby-Token", key);
-                    headers.put("X-Emby-Authorization",
-                        "MediaBrowser Client=\"FieldCast\", Device=\"Chromebook\", DeviceId=\"fieldcast-cb\", Version=\"1.0.0\", Token=\"" + key + "\"");
                 }
             } else if ("plex".equals(source)) {
                 String tok = cfg.getJSONObject("plex").optString("token", "");
@@ -219,6 +220,9 @@ public class MediaTunerService {
                 if ("***SET***".equals(key)) key = s.optString("apiKey", "");
                 if (url.isEmpty() || key.isEmpty()) return new JSONObject().put("ok", false).put("error", "URL and API Key required.");
                 Map<String, String> h = new HashMap<>();
+                String auth = "MediaBrowser Client=\"FieldCast\", Device=\"Chromebook\", DeviceId=\"fieldcast-cb\", Version=\"1.0.0\", Token=\"" + key + "\"";
+                h.put("Authorization", auth);
+                h.put("X-Emby-Authorization", auth);
                 h.put("X-Emby-Token", key);
                 JSONObject info = new JSONObject(httpGet(url + "/System/Info", h));
                 return new JSONObject().put("ok", true)
@@ -485,11 +489,11 @@ public class MediaTunerService {
             if ("audio".equals(mode)) {
                 upstream = base + "/Videos/" + enc(channelId) + "/master.m3u8?MediaSourceId=" + enc(channelId)
                     + "&DeviceId=fieldcast-cb&PlaySessionId=" + session
-                    + "&AudioCodec=aac&AudioBitrate=192000&VideoCodec=h264&VideoBitrate=128000&MaxWidth=160&MaxHeight=90&Framerate=5&SegmentContainer=ts&api_key=" + enc(key);
+                    + "&AudioCodec=aac&AudioBitrate=192000&VideoCodec=h264&VideoBitrate=128000&MaxWidth=160&MaxHeight=90&Framerate=5&SegmentContainer=ts&ApiKey=" + enc(key);
             } else {
                 upstream = base + "/Videos/" + enc(channelId) + "/master.m3u8?MediaSourceId=" + enc(channelId)
                     + "&DeviceId=fieldcast-cb&PlaySessionId=" + session
-                    + "&VideoCodec=h264&AudioCodec=aac&VideoBitrate=6000000&AudioBitrate=192000&MaxWidth=1920&MaxHeight=1080&SegmentContainer=ts&api_key=" + enc(key);
+                    + "&VideoCodec=h264&AudioCodec=aac&VideoBitrate=6000000&AudioBitrate=192000&MaxWidth=1920&MaxHeight=1080&SegmentContainer=ts&ApiKey=" + enc(key);
             }
             return new JSONObject()
                 .put("ok", true).put("source", "jellyfin").put("mode", mode).put("streamType", "hls")
