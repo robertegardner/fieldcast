@@ -22,7 +22,8 @@ function jellyfinHeaders(apiKey) {
     'Authorization': auth,
     'X-Emby-Authorization': auth,
     'X-Emby-Token': token,
-    'Accept': 'application/json'
+    'Accept': 'application/json',
+    'Accept-Language': 'en-US,en;q=0.9'
   };
 }
 
@@ -50,8 +51,11 @@ async function resolveUserId(cfg) {
   try {
     const users = await jfFetch(cfg.url, cfg.apiKey, '/Users');
     if (Array.isArray(users) && users.length > 0) {
-      const admin = users.find(u => u.Policy?.IsAdministrator) || users[0];
-      return admin.Id || '';
+      const withLiveTv = users.find(u => u.Policy?.EnableLiveTvAccess && u.Policy?.IsAdministrator)
+        || users.find(u => u.Policy?.EnableLiveTvAccess)
+        || users.find(u => u.Policy?.IsAdministrator)
+        || users[0];
+      return withLiveTv.Id || '';
     }
   } catch {
     // Some API keys may work without userId
@@ -82,11 +86,12 @@ async function testConnection(cfg) {
 const { detectNetworkTag } = require('./networkMatcher');
 
 async function listChannels(cfg) {
-  const baseUrl = normalizeUrl(cfg?.url);
-  if (!baseUrl || !cfg?.apiKey) {
+  const jfCfg = cfg?.jellyfin || cfg || {};
+  const baseUrl = normalizeUrl(jfCfg.url);
+  if (!baseUrl || !jfCfg.apiKey) {
     return { configured: false, channels: [] };
   }
-  const userId = await resolveUserId({ ...cfg, url: baseUrl });
+  const userId = await resolveUserId({ ...jfCfg, url: baseUrl });
   const qs = new URLSearchParams({
     AddCurrentProgram: 'true',
     EnableImageTypes: 'Primary',
@@ -94,8 +99,19 @@ async function listChannels(cfg) {
   });
   if (userId) qs.set('UserId', userId);
 
-  const data = await jfFetch(baseUrl, cfg.apiKey, `/LiveTv/Channels?${qs.toString()}`);
-  const items = data.Items || [];
+  let data = await jfFetch(baseUrl, jfCfg.apiKey, `/LiveTv/Channels?${qs.toString()}`);
+  let items = data.Items || [];
+
+  // Fallback: if UserId-scoped query returned 0 channels, retry unscoped
+  if (!items.length && userId) {
+    try {
+      const fallbackQs = new URLSearchParams({ AddCurrentProgram: 'true', EnableImageTypes: 'Primary' });
+      data = await jfFetch(baseUrl, jfCfg.apiKey, `/LiveTv/Channels?${fallbackQs.toString()}`);
+      items = data.Items || [];
+    } catch {
+      // Keep original empty result
+    }
+  }
 
   const channels = items.map(ch => {
     const currentProg = ch.CurrentProgram?.Name || '';

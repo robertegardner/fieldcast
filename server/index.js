@@ -166,12 +166,12 @@ app.get('/api/media/channels', async (req, res) => {
 
   await Promise.all([
     sources.jellyfin.configured
-      ? jellyfin.listChannels(cfg)
+      ? jellyfin.listChannels(cfg.jellyfin)
           .then(r => { sources.jellyfin.channels = r.channels; })
           .catch(err => { sources.jellyfin.error = err.message; })
       : Promise.resolve(),
     sources.plex.configured
-      ? plex.listChannels(cfg)
+      ? plex.listChannels(cfg.plex)
           .then(r => { sources.plex.channels = r.channels; })
           .catch(err => { sources.plex.error = err.message; })
       : Promise.resolve(),

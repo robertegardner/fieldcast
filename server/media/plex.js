@@ -64,38 +64,93 @@ async function testConnection(cfg) {
 }
 
 async function listChannels(cfg) {
-  if (!cfg.url || !cfg.token) {
+  const pxCfg = cfg?.plex || cfg || {};
+  if (!pxCfg.url || !pxCfg.token) {
     return { configured: false, channels: [] };
   }
 
-  const dvrResp = await plexFetch(cfg.url, cfg.token, '/livetv/dvrs');
+  const baseUrl = String(pxCfg.url).trim().replace(/\/+$/, '');
+  const token = String(pxCfg.token).trim();
+
+  const dvrResp = await plexFetch(baseUrl, token, '/livetv/dvrs');
   const dvrs = dvrResp.MediaContainer?.Dvr || [];
   const channels = [];
+  const seenIds = new Set();
+
+  // Discover EPG providers once across DVRs
+  let epgProviders = [];
+  try {
+    const providers = await plexFetch(baseUrl, token, '/media/providers');
+    epgProviders = (providers.MediaContainer?.MediaProvider || [])
+      .filter(p => p.identifier && p.identifier.includes('epg'));
+  } catch {
+    // Ignore if providers endpoint unavailable
+  }
 
   for (const dvr of dvrs) {
     const dvrKey = dvr.key;
-    const mappings = dvr.ChannelMapping || [];
-    const epgProvider = dvr.lineup ? '' : '';
 
-    // Try fetching live EPG channels from Plex's EPG provider if available
-    let epgByNumber = new Map();
-    if (dvr.uuid) {
+    // Collect ChannelMappings from both DVR root and nested Device[] nodes (multi-tuner / Plex 1.40+)
+    const mappings = [];
+    if (Array.isArray(dvr.ChannelMapping)) mappings.push(...dvr.ChannelMapping);
+    for (const dev of (dvr.Device || [])) {
+      if (Array.isArray(dev.ChannelMapping)) mappings.push(...dev.ChannelMapping);
+    }
+
+    // Fetch live EPG channel info (callsigns, titles, logos, now playing) from Plex's EPG provider
+    const epgByKey = new Map();
+    const epgChannelsFallback = [];
+    const epgId = dvr.epgIdentifier
+      || epgProviders.find(p => dvr.uuid && p.identifier.includes(dvr.uuid))?.identifier
+      || epgProviders[0]?.identifier
+      || '';
+
+    if (epgId) {
+      // Try lineup channels endpoint first for clean callsigns & virtual channel numbers
+      if (dvr.lineup) {
+        try {
+          const lineupData = await plexFetch(baseUrl, token, `/${epgId}/lineups/${encodeURIComponent(dvr.lineup)}/channels`);
+          for (const ch of (lineupData.MediaContainer?.Channel || lineupData.MediaContainer?.Metadata || [])) {
+            const key = String(ch.vcn || ch.key || ch.identifier || '');
+            const info = {
+              vcn: String(ch.vcn || ''),
+              callSign: ch.callSign || '',
+              channelTitle: ch.title || ch.callSign || '',
+              channelThumb: ch.thumb || '',
+              title: ''
+            };
+            if (key) epgByKey.set(key, info);
+            if (ch.identifier) epgByKey.set(String(ch.identifier), info);
+            if (ch.key) epgByKey.set(String(ch.key), info);
+            epgChannelsFallback.push({ key: key || String(ch.identifier || ''), ...info });
+          }
+        } catch {
+          // Optional endpoint
+        }
+      }
+
+      // Fetch current airing grid for Now Playing titles & fallback channel metadata
       try {
-        const providers = await plexFetch(cfg.url, cfg.token, '/media/providers');
-        const epgProv = (providers.MediaContainer?.MediaProvider || [])
-          .find(p => p.identifier && p.identifier.includes('epg'));
-        if (epgProv) {
-          const grid = await plexFetch(cfg.url, cfg.token, `/${epgProv.identifier}/grid?type=1&beginsAt<=${Math.floor(Date.now() / 1000)}&endsAt>=${Math.floor(Date.now() / 1000)}`);
-          for (const item of (grid.MediaContainer?.Metadata || [])) {
-            const media = item.Media?.[0];
-            if (media?.channelIdentifier) {
-              epgByNumber.set(String(media.channelIdentifier), {
-                title: item.grandparentTitle ? `${item.grandparentTitle}: ${item.title}` : (item.title || ''),
-                channelTitle: media.channelTitle || '',
-                channelThumb: media.channelThumb || '',
-                key: item.key || ''
-              });
-            }
+        const nowSec = Math.floor(Date.now() / 1000);
+        const grid = await plexFetch(baseUrl, token, `/${epgId}/grid?type=1&beginsAt<=${nowSec}&endsAt>=${nowSec}`);
+        for (const item of (grid.MediaContainer?.Metadata || [])) {
+          const media = item.Media?.[0];
+          const chId = String(media?.channelIdentifier || media?.channelVcn || '');
+          if (!chId) continue;
+          const progTitle = item.grandparentTitle ? `${item.grandparentTitle}: ${item.title}` : (item.title || '');
+          const prev = epgByKey.get(chId) || {};
+          const merged = {
+            ...prev,
+            vcn: prev.vcn || String(media?.channelVcn || chId),
+            callSign: prev.callSign || media?.channelCallSign || '',
+            channelTitle: prev.channelTitle || media?.channelTitle || media?.channelCallSign || '',
+            channelThumb: prev.channelThumb || media?.channelThumb || '',
+            title: progTitle || prev.title || ''
+          };
+          epgByKey.set(chId, merged);
+          if (media?.channelVcn) epgByKey.set(String(media.channelVcn), merged);
+          if (!epgChannelsFallback.some(c => c.key === chId)) {
+            epgChannelsFallback.push({ key: chId, ...merged });
           }
         }
       } catch {
@@ -103,28 +158,43 @@ async function listChannels(cfg) {
       }
     }
 
-    for (const cm of mappings) {
-      if (cm.enabled === '0' || cm.enabled === false) continue;
-      const num = String(cm.channelKey || cm.deviceIdentifier || '');
-      const epg = epgByNumber.get(num) || epgByNumber.get(String(cm.lineupIdentifier || ''));
-      const name = cm.channelName || epg?.channelTitle || cm.lineupIdentifier || `Ch ${num}`;
-      const currentProgram = epg?.title || '';
-      const networkTag = detectNetworkTag(name, currentProgram, num);
-
+    const pushChannel = (tuneId, displayNum, name, currentProgram, thumb) => {
+      const id = `${dvrKey}::${tuneId}`;
+      if (!tuneId || seenIds.has(id)) return;
+      seenIds.add(id);
+      const networkTag = detectNetworkTag(name, currentProgram, displayNum);
       channels.push({
-        id: `${dvrKey}::${num}`,
+        id,
         dvrKey,
-        channelIdentifier: num,
+        channelIdentifier: tuneId,
         source: 'plex',
-        number: num,
+        number: displayNum,
         name,
         networkTag,
         isSportsLikely: Boolean(networkTag) || /sport|football|nfl|fox|cbs|nbc|espn/i.test(`${name} ${currentProgram}`),
         currentProgram,
-        logoUrl: epg?.channelThumb
-          ? `/api/media/proxy/image?source=plex&url=${encodeURIComponent(epg.channelThumb.startsWith('http') ? epg.channelThumb : `${cfg.url}${epg.channelThumb}`)}`
+        logoUrl: thumb
+          ? `/api/media/proxy/image?source=plex&url=${encodeURIComponent(thumb.startsWith('http') ? thumb : `${baseUrl}${thumb}`)}`
           : ''
       });
+    };
+
+    for (const cm of mappings) {
+      if (cm.enabled === '0' || cm.enabled === false) continue;
+      const tuneId = String(cm.channelKey || cm.deviceIdentifier || '');
+      const displayNum = String(cm.deviceIdentifier || cm.channelKey || '');
+      const epg = epgByKey.get(tuneId) || epgByKey.get(displayNum) || epgByKey.get(String(cm.lineupIdentifier || ''));
+      const name = cm.channelName || epg?.callSign || epg?.channelTitle || cm.lineupIdentifier || `Ch ${displayNum}`;
+      pushChannel(tuneId, epg?.vcn || displayNum, name, epg?.title || '', epg?.channelThumb || '');
+    }
+
+    // Fallback if Plex returned no ChannelMapping entries directly on the DVR/Device
+    if (!mappings.length && epgChannelsFallback.length) {
+      for (const ch of epgChannelsFallback) {
+        const displayNum = ch.vcn || ch.key;
+        const name = ch.callSign || ch.channelTitle || `Ch ${displayNum}`;
+        pushChannel(ch.key, displayNum, name, ch.title || '', ch.channelThumb || '');
+      }
     }
   }
 
