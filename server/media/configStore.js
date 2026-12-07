@@ -87,9 +87,15 @@ function saveConfig(partial) {
       url: (partial.m3u?.url ?? current.m3u.url).trim()
     },
     presets: Array.isArray(partial.presets) ? partial.presets : current.presets,
-    networkBindings: partial.networkBindings
-      ? { ...current.networkBindings, ...partial.networkBindings }
-      : current.networkBindings
+    networkBindings: (() => {
+      const merged = partial.networkBindings
+        ? { ...current.networkBindings, ...partial.networkBindings }
+        : { ...current.networkBindings };
+      for (const [k, v] of Object.entries(merged)) {
+        if (!v || !v.channelId) delete merged[k];
+      }
+      return merged;
+    })()
   };
 
   fs.mkdirSync(DATA_DIR, { recursive: true });

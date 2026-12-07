@@ -79,17 +79,7 @@ async function testConnection(cfg) {
   }
 }
 
-function detectNetworkTag(name, currentProgram) {
-  const hay = `${name || ''} ${currentProgram || ''}`.toLowerCase();
-  if (/\bcbs\b/.test(hay)) return 'CBS';
-  if (/\bfox\b/.test(hay) && !/\bfs1\b/.test(hay)) return 'FOX';
-  if (/\bnbc\b/.test(hay)) return 'NBC';
-  if (/\bespn\b/.test(hay)) return 'ESPN';
-  if (/\babc\b/.test(hay)) return 'ABC';
-  if (/\bnfl\b/.test(hay)) return 'NFL Network';
-  if (/\bfs1\b/.test(hay)) return 'FS1';
-  return '';
-}
+const { detectNetworkTag } = require('./networkMatcher');
 
 async function listChannels(cfg) {
   const baseUrl = normalizeUrl(cfg?.url);
@@ -111,14 +101,15 @@ async function listChannels(cfg) {
     const currentProg = ch.CurrentProgram?.Name || '';
     const episodeTitle = ch.CurrentProgram?.EpisodeTitle || '';
     const name = ch.Name || ch.ChannelNumber || 'Channel';
-    const networkTag = detectNetworkTag(name, currentProg);
+    const num = ch.Number || ch.ChannelNumber || '';
+    const networkTag = detectNetworkTag(name, currentProg, num);
     const isSportsLikely = Boolean(networkTag) ||
       SPORTS_HINTS.some(h => `${name} ${currentProg}`.toLowerCase().includes(h));
 
     return {
       id: ch.Id,
       source: 'jellyfin',
-      number: ch.Number || ch.ChannelNumber || '',
+      number: num,
       name,
       networkTag,
       isSportsLikely,

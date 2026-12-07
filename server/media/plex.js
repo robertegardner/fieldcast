@@ -36,17 +36,7 @@ async function plexFetch(baseUrl, token, pathAndQuery, timeoutMs = 8000) {
   }
 }
 
-function detectNetworkTag(name, title) {
-  const hay = `${name || ''} ${title || ''}`.toLowerCase();
-  if (/\bcbs\b/.test(hay)) return 'CBS';
-  if (/\bfox\b/.test(hay) && !/\bfs1\b/.test(hay)) return 'FOX';
-  if (/\bnbc\b/.test(hay)) return 'NBC';
-  if (/\bespn\b/.test(hay)) return 'ESPN';
-  if (/\babc\b/.test(hay)) return 'ABC';
-  if (/\bnfl\b/.test(hay)) return 'NFL Network';
-  if (/\bfs1\b/.test(hay)) return 'FS1';
-  return '';
-}
+const { detectNetworkTag } = require('./networkMatcher');
 
 async function testConnection(cfg) {
   if (!cfg.url || !cfg.token) {
@@ -119,7 +109,7 @@ async function listChannels(cfg) {
       const epg = epgByNumber.get(num) || epgByNumber.get(String(cm.lineupIdentifier || ''));
       const name = cm.channelName || epg?.channelTitle || cm.lineupIdentifier || `Ch ${num}`;
       const currentProgram = epg?.title || '';
-      const networkTag = detectNetworkTag(name, currentProgram);
+      const networkTag = detectNetworkTag(name, currentProgram, num);
 
       channels.push({
         id: `${dvrKey}::${num}`,

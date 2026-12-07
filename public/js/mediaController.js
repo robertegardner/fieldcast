@@ -23,7 +23,10 @@ window.MediaController = (function () {
   let isPip = false;
   let syncOffsetSec = 0;
   let onSyncChangeCb = null;
+  let onChannelsUpdatedCb = () => {};
   let toastCb = () => {};
+
+  const BINDABLE_NETWORKS = ['NBC', 'CBS', 'FOX', 'ABC', 'ESPN', 'NFL Network', 'FS1'];
 
   // Web Audio API Delay + Live Spectrum Visualizer
   let audioCtx = null;
@@ -35,8 +38,9 @@ window.MediaController = (function () {
 
   const els = {};
 
-  function init({ onSyncChange, showToast }) {
+  function init({ onSyncChange, onChannelsUpdated, showToast }) {
     onSyncChangeCb = onSyncChange || (() => {});
+    onChannelsUpdatedCb = onChannelsUpdated || (() => {});
     toastCb = showToast || (() => {});
 
     els.mediaPanel = document.getElementById('mediaPanel');
@@ -77,6 +81,8 @@ window.MediaController = (function () {
     els.cfgPlexToken = document.getElementById('cfgPlexToken');
     els.cfgHdhrUrl = document.getElementById('cfgHdhrUrl');
     els.cfgM3uUrl = document.getElementById('cfgM3uUrl');
+    els.networkBindingsSection = document.getElementById('networkBindingsSection');
+    els.networkBindingsGrid = document.getElementById('networkBindingsGrid');
     els.saveFeedback = document.getElementById('saveFeedback');
 
     bindEvents();
@@ -554,6 +560,59 @@ window.MediaController = (function () {
     }
   }
 
+  function getAllChannels() {
+    return [
+      ...channelsBySource.jellyfin,
+      ...channelsBySource.plex,
+      ...channelsBySource.hdhomerun,
+      ...channelsBySource.presets
+    ];
+  }
+
+  function canonicalNetworkName(raw) {
+    const s = String(raw || '').trim().toUpperCase();
+    if (!s) return '';
+    if (s === 'NFL NET' || s === 'NFLN' || s === 'NFL NETWORK') return 'NFL NETWORK';
+    if (s === 'PEACOCK' || s === 'NBC SPORTS' || s === 'NBCSN') return 'NBC';
+    if (s === 'PARAMOUNT+') return 'CBS';
+    if (s.startsWith('ESPN')) return 'ESPN';
+    return s;
+  }
+
+  function expandBroadcastTokens(broadcasts) {
+    const out = [];
+    const seen = new Set();
+    const push = (val) => {
+      const norm = canonicalNetworkName(val);
+      if (norm && !seen.has(norm)) {
+        seen.add(norm);
+        out.push(norm);
+      }
+    };
+    for (const raw of (broadcasts || [])) {
+      push(raw);
+      for (const part of String(raw || '').split(/[\/,&+]+/)) {
+        push(part);
+      }
+    }
+    return out;
+  }
+
+  function findBoundChannel(netUpper, allChannels) {
+    const entry = Object.entries(networkBindings || {}).find(
+      ([k]) => canonicalNetworkName(k) === netUpper
+    );
+    if (!entry || !entry[1]) return null;
+    const binding = entry[1];
+    return allChannels.find(ch =>
+      ch.source === binding.source && ch.id === binding.channelId
+    ) || allChannels.find(ch =>
+      binding.channelId && ch.id === binding.channelId
+    ) || allChannels.find(ch =>
+      binding.number && ch.source === binding.source && String(ch.number) === String(binding.number)
+    ) || null;
+  }
+
   async function loadChannels() {
     try {
       const res = await fetch('/api/media/channels');
@@ -580,6 +639,7 @@ window.MediaController = (function () {
       }
 
       renderChannelPicker();
+      onChannelsUpdatedCb();
     } catch (err) {
       console.warn('[MediaController] Failed loading channels:', err.message);
     }
@@ -591,21 +651,32 @@ window.MediaController = (function () {
   }
 
   function findBestMatchForBroadcasts(broadcasts) {
-    const nets = (broadcasts || []).map(b => b.toUpperCase());
+    const nets = expandBroadcastTokens(broadcasts);
     if (!nets.length) return null;
-    const all = [
-      ...channelsBySource.jellyfin,
-      ...channelsBySource.plex,
-      ...channelsBySource.hdhomerun,
-      ...channelsBySource.presets
-    ];
+    const all = getAllChannels();
+
+    // 1. User-saved network bindings always win
     for (const net of nets) {
-      const match = all.find(ch =>
-        (ch.networkTag && ch.networkTag.toUpperCase() === net) ||
-        (ch.name && ch.name.toUpperCase().includes(net))
-      );
+      const bound = findBoundChannel(net, all);
+      if (bound) return bound;
+    }
+
+    // 2. Auto-detected networkTag (includes US FCC affiliate callsign lookup)
+    for (const net of nets) {
+      const match = all.find(ch => ch.networkTag && canonicalNetworkName(ch.networkTag) === net);
       if (match) return match;
     }
+
+    // 3. Channel name match (avoiding news spinoffs like CNBC/MSNBC/Fox News)
+    for (const net of nets) {
+      const match = all.find(ch => {
+        const up = String(ch.name || '').toUpperCase();
+        if (/\b(CNBC|MSNBC|FOX NEWS|FOX BUSINESS|CBS NEWS|ABC NEWS)\b/.test(up)) return false;
+        return up.includes(net);
+      });
+      if (match) return match;
+    }
+
     return null;
   }
 
@@ -615,9 +686,43 @@ window.MediaController = (function () {
       tuneChannel(match, mode || (audioOnlyMode ? 'audio' : 'video'));
       return true;
     }
-    openSettingsModal();
-    toastCb(`No local tuner channel matched ${broadcasts.join('/')}. Connect Jellyfin, Plex, or HDHomeRun.`);
+    const primaryNet = expandBroadcastTokens(broadcasts)[0] || (broadcasts?.[0] || 'this network');
+    if (getAllChannels().length > 0) {
+      openSettingsModal({ focusNetwork: primaryNet });
+      toastCb(`No channel auto-matched ${primaryNet} — pick your local ${primaryNet} channel below and Save.`);
+    } else {
+      openSettingsModal();
+      toastCb(`No local tuner channel matched ${broadcasts.join('/')}. Connect Jellyfin, Plex, or HDHomeRun.`);
+    }
     return false;
+  }
+
+  async function pinChannelToNetwork(networkName, channel) {
+    const netKey = BINDABLE_NETWORKS.find(n => canonicalNetworkName(n) === canonicalNetworkName(networkName)) || networkName;
+    const existing = findBoundChannel(canonicalNetworkName(netKey), getAllChannels());
+    const unpin = existing && existing.id === channel.id && existing.source === channel.source;
+    const bindingValue = unpin
+      ? null
+      : { source: channel.source, channelId: channel.id, number: channel.number || '', name: channel.name };
+
+    try {
+      const res = await fetch('/api/media/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ networkBindings: { [netKey]: bindingValue } })
+      });
+      if (!res.ok) throw new Error('Save failed');
+      const data = await res.json();
+      networkBindings = data.config?.networkBindings || {};
+      renderChannelPicker();
+      onChannelsUpdatedCb();
+      toastCb(unpin
+        ? `Cleared ${netKey} channel mapping (back to auto-detect).`
+        : `Mapped ${netKey} → ${channel.number ? channel.number + ' ' : ''}${channel.name}`
+      );
+    } catch (err) {
+      toastCb(`Failed to save ${netKey} mapping: ${err.message}`);
+    }
   }
 
   function renderChannelPicker() {
@@ -668,29 +773,50 @@ window.MediaController = (function () {
       return;
     }
 
-    const netSet = new Set(currentGameBroadcasts.map(b => b.toUpperCase()));
+    const gameNets = expandBroadcastTokens(currentGameBroadcasts);
+    const netSet = new Set(gameNets);
+    const primaryNet = gameNets[0] || '';
+    const primaryNetLabel = BINDABLE_NETWORKS.find(n => canonicalNetworkName(n) === primaryNet) || primaryNet;
 
-    // Sort matching broadcast network channels to the very top
+    const getBoundNetForChannel = (ch) => {
+      for (const [k, b] of Object.entries(networkBindings || {})) {
+        if (b && b.source === ch.source && b.channelId === ch.id) return k;
+      }
+      return '';
+    };
+
+    const getMatchLabel = (ch) => {
+      const boundNet = getBoundNetForChannel(ch);
+      if (boundNet && netSet.has(canonicalNetworkName(boundNet))) return boundNet;
+      if (ch.networkTag && netSet.has(canonicalNetworkName(ch.networkTag))) return ch.networkTag;
+      return '';
+    };
+
+    // Sort bound & matching broadcast network channels to the very top
     const sorted = [...list].sort((a, b) => {
-      const am = netSet.has((a.networkTag || '').toUpperCase()) ? 0 : 1;
-      const bm = netSet.has((b.networkTag || '').toUpperCase()) ? 0 : 1;
+      const am = getMatchLabel(a) ? 0 : (getBoundNetForChannel(a) ? 1 : 2);
+      const bm = getMatchLabel(b) ? 0 : (getBoundNetForChannel(b) ? 1 : 2);
       return am - bm;
     });
 
     els.channelList.innerHTML = sorted.slice(0, 60).map((ch, idx) => {
-      const isMatch = ch.networkTag && netSet.has(ch.networkTag.toUpperCase());
+      const matchLabel = getMatchLabel(ch);
+      const boundNet = getBoundNetForChannel(ch);
+      const isPinnedToPrimary = primaryNet && boundNet && canonicalNetworkName(boundNet) === primaryNet;
       const isActive = currentChannel && currentChannel.id === ch.id && currentChannel.source === ch.source;
+      const badgeLabel = matchLabel || boundNet || ch.networkTag || '';
       return `
-        <div class="channel-row ${isMatch ? 'matched' : ''} ${isActive ? 'active-channel' : ''}" data-idx="${idx}">
+        <div class="channel-row ${matchLabel ? 'matched' : ''} ${isActive ? 'active-channel' : ''}" data-idx="${idx}">
           <div class="channel-main">
             <div class="channel-name-line">
               ${ch.number ? `<span class="channel-num">${escapeHtml(ch.number)}</span>` : ''}
               <span>${escapeHtml(ch.name)}</span>
-              ${isMatch ? `<span class="channel-match-tag">${escapeHtml(ch.networkTag)}</span>` : ''}
+              ${badgeLabel ? `<span class="channel-match-tag">${escapeHtml(badgeLabel)}</span>` : ''}
             </div>
             <div class="channel-prog">${escapeHtml(ch.currentProgram || ch.source.toUpperCase())}</div>
           </div>
           <div class="channel-play-btns">
+            ${primaryNetLabel ? `<button class="ch-btn ch-pin-btn ${isPinnedToPrimary ? 'pinned' : ''}" data-pin="${escapeHtml(primaryNetLabel)}" title="${isPinnedToPrimary ? `Unpin as ${primaryNetLabel}` : `Map this channel to ${primaryNetLabel}`}">${isPinnedToPrimary ? `★ ${escapeHtml(primaryNetLabel)}` : `Set ${escapeHtml(primaryNetLabel)}`}</button>` : ''}
             <button class="ch-btn" data-play="video" title="Play Live Video">TV</button>
             <button class="ch-btn" data-play="audio" title="Play Audio Only">Audio</button>
           </div>
@@ -700,6 +826,10 @@ window.MediaController = (function () {
 
     els.channelList.querySelectorAll('.channel-row').forEach(row => {
       const ch = sorted[Number(row.dataset.idx)];
+      row.querySelector('[data-pin]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        pinChannelToNetwork(e.currentTarget.dataset.pin, ch);
+      });
       row.querySelector('[data-play="video"]').addEventListener('click', (e) => {
         e.stopPropagation();
         tuneChannel(ch, 'video');
@@ -766,7 +896,61 @@ window.MediaController = (function () {
 
   // ======================== SETTINGS MODAL ========================
 
-  async function openSettingsModal() {
+  function formatSourceShort(source) {
+    if (source === 'hdhomerun') return 'HDHR';
+    if (source === 'jellyfin') return 'Jellyfin';
+    if (source === 'plex') return 'Plex';
+    if (source === 'm3u') return 'M3U';
+    return 'Preset';
+  }
+
+  function renderNetworkBindingsForm(savedBindings = {}, focusNetwork = '') {
+    if (!els.networkBindingsGrid) return;
+    const all = getAllChannels();
+
+    if (!all.length) {
+      els.networkBindingsGrid.innerHTML = `<div style="grid-column:1/-1;font-size:11.5px;color:var(--text-muted);">Save a tuner above first to load your channel lineup here.</div>`;
+      return;
+    }
+
+    const focusCanon = canonicalNetworkName(focusNetwork);
+
+    els.networkBindingsGrid.innerHTML = BINDABLE_NETWORKS.map(net => {
+      const netCanon = canonicalNetworkName(net);
+      const entry = Object.entries(savedBindings || {}).find(([k]) => canonicalNetworkName(k) === netCanon);
+      const bound = entry ? entry[1] : null;
+      const selectedKey = bound && bound.channelId ? `${bound.source}::${bound.channelId}` : '';
+      const isFocused = focusCanon && focusCanon === netCanon;
+
+      const options = [`<option value="">Auto-detect</option>`];
+      for (const ch of all) {
+        const val = `${ch.source}::${ch.id}`;
+        const label = `[${formatSourceShort(ch.source)}] ${ch.number ? ch.number + ' ' : ''}${ch.name}`;
+        options.push(`<option value="${escapeHtml(val)}" ${val === selectedKey ? 'selected' : ''}>${escapeHtml(label)}</option>`);
+      }
+
+      return `
+        <label class="field-label ${isFocused ? 'binding-highlight' : ''}">
+          <span>${escapeHtml(net)}</span>
+          <select data-network="${escapeHtml(net)}">${options.join('')}</select>
+        </label>
+      `;
+    }).join('');
+
+    if (focusCanon && els.networkBindingsSection) {
+      setTimeout(() => {
+        els.networkBindingsSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const targetSelect = [...els.networkBindingsGrid.querySelectorAll('select[data-network]')]
+          .find(s => canonicalNetworkName(s.dataset.network) === focusCanon);
+        targetSelect?.focus();
+      }, 60);
+    }
+  }
+
+  async function openSettingsModal(opts) {
+    const focusNetwork = opts && typeof opts === 'object' && typeof opts.focusNetwork === 'string'
+      ? opts.focusNetwork
+      : '';
     els.settingsModal.classList.remove('hidden');
     els.saveFeedback.textContent = '';
     ['statusJellyfin', 'statusPlex', 'statusHdhr', 'statusM3u'].forEach(id => {
@@ -784,8 +968,10 @@ window.MediaController = (function () {
       els.cfgPlexToken.value = cfg.plex?.token || '';
       els.cfgHdhrUrl.value = cfg.hdhomerun?.url || '';
       els.cfgM3uUrl.value = cfg.m3u?.url || '';
+      networkBindings = cfg.networkBindings || networkBindings || {};
+      renderNetworkBindingsForm(networkBindings, focusNetwork);
     } catch {
-      // Ignore load error
+      renderNetworkBindingsForm(networkBindings, focusNetwork);
     }
   }
 
@@ -794,6 +980,26 @@ window.MediaController = (function () {
   }
 
   function collectSettingsForm() {
+    const bindingsPayload = {};
+    if (els.networkBindingsGrid) {
+      const all = getAllChannels();
+      els.networkBindingsGrid.querySelectorAll('select[data-network]').forEach(sel => {
+        const net = sel.dataset.network;
+        const val = sel.value;
+        if (!val) {
+          bindingsPayload[net] = null;
+          return;
+        }
+        const sep = val.indexOf('::');
+        const src = val.slice(0, sep);
+        const chId = val.slice(sep + 2);
+        const ch = all.find(c => c.source === src && c.id === chId);
+        bindingsPayload[net] = ch
+          ? { source: ch.source, channelId: ch.id, number: ch.number || '', name: ch.name }
+          : { source: src, channelId: chId, number: '', name: '' };
+      });
+    }
+
     return {
       jellyfin: {
         url: els.cfgJellyfinUrl.value.trim(),
@@ -809,7 +1015,8 @@ window.MediaController = (function () {
       },
       m3u: {
         url: els.cfgM3uUrl.value.trim()
-      }
+      },
+      ...(Object.keys(bindingsPayload).length ? { networkBindings: bindingsPayload } : {})
     };
   }
 

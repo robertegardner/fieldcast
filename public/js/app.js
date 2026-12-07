@@ -722,6 +722,7 @@
   function boot() {
     window.MediaController.init({
       onSyncChange: () => applyDelayedRender(),
+      onChannelsUpdated: () => applyDelayedRender(),
       showToast
     });
     bindGlobalEvents();

@@ -4,16 +4,7 @@
  * and parses standard #EXTM3U IPTV / radio / local tuner playlists.
  */
 
-function detectNetworkTag(name) {
-  const hay = (name || '').toLowerCase();
-  if (/\bcbs\b/.test(hay)) return 'CBS';
-  if (/\bfox\b/.test(hay) && !/\bfs1\b/.test(hay)) return 'FOX';
-  if (/\bnbc\b/.test(hay)) return 'NBC';
-  if (/\bespn\b/.test(hay)) return 'ESPN';
-  if (/\babc\b/.test(hay)) return 'ABC';
-  if (/\bnfl\b/.test(hay)) return 'NFL Network';
-  return '';
-}
+const { detectNetworkTag } = require('./networkMatcher');
 
 async function fetchWithTimeout(url, timeoutMs = 6000) {
   const controller = new AbortController();
@@ -54,11 +45,12 @@ async function listHdHomeRunChannels(url) {
     .filter(ch => !ch.DRM)
     .map(ch => {
       const name = ch.GuideName || `Ch ${ch.GuideNumber}`;
-      const networkTag = detectNetworkTag(name);
+      const num = String(ch.GuideNumber || '');
+      const networkTag = detectNetworkTag(name, '', num);
       return {
         id: `hdhr-${ch.GuideNumber}`,
         source: 'hdhomerun',
-        number: String(ch.GuideNumber || ''),
+        number: num,
         name,
         networkTag,
         isSportsLikely: Boolean(networkTag) || Boolean(ch.Favorite),
