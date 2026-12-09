@@ -23,16 +23,19 @@
           <ellipse cx="14" cy="14" rx="4.2" ry="2.6" fill="#92400e" stroke="#f8fafc" stroke-width="1"/>
         </svg>
         <div class="brand-text">
-          <h1 class="brand-title">FIELDCAST</h1>
+          <div class="brand-title-row">
+            <h1 class="brand-title">FIELDCAST</h1>
+            <span class="version-pill" id="appVersionBadge" title="FieldCast version">v1.1.0</span>
+          </div>
           <span class="brand-sub" id="weekLabel">NFL LIVE</span>
         </div>
       </div>
 
       <div class="sport-selector" role="group" aria-label="Sport">
         <button class="sport-btn active" data-sport="nfl" id="sportNflBtn">NFL</button>
+        <button class="sport-btn" data-sport="ncaab" id="sportNcaabBtn">NCAAB</button>
+        <button class="sport-btn disabled" disabled title="Coming next">NCAAF</button>
         <button class="sport-btn disabled" disabled title="Coming soon">NBA</button>
-        <button class="sport-btn disabled" disabled title="Coming soon">MLB</button>
-        <button class="sport-btn disabled" disabled title="Coming soon">NHL</button>
       </div>
     </div>
 
@@ -40,8 +43,8 @@
       <button class="mode-tab active" data-layout="gamecast" id="modeGamecastBtn" title="Broadcast Gamecast (Key: 1)">
         <span class="mode-key">1</span> Gamecast
       </button>
-      <button class="mode-tab" data-layout="redzone" id="modeRedzoneBtn" title="Multi-Game RedZone Wall (Key: 2)">
-        <span class="mode-key">2</span> RedZone Wall
+      <button class="mode-tab" data-layout="redzone" id="modeRedzoneBtn" title="Multi-Game Wall (Key: 2)">
+        <span class="mode-key">2</span> <span id="modeWallLabel">RedZone Wall</span>
       </button>
       <button class="mode-tab" data-layout="tv" id="modeTvBtn" title="Living Room TV / Wallboard Mode (Key: 3)">
         <span class="mode-key">3</span> TV Mode
@@ -317,7 +320,7 @@
     <section class="redzone-view hidden" id="redzoneView">
       <div class="redzone-toolbar">
         <div class="redzone-title-wrap">
-          <h2>Multi-Game RedZone Wall</h2>
+          <h2 id="wallHeading">Multi-Game RedZone Wall</h2>
           <span class="redzone-count" id="redzoneCount">0 Live Games</span>
         </div>
         <div class="redzone-controls">
@@ -339,6 +342,7 @@
         <div>
           <h2 id="settingsTitle">Homelab Media &amp; Tuner Connections</h2>
           <p class="modal-sub">Saved locally on the FieldCast server in <code>data/config.json</code>. Credentials stay server-side.</p>
+          <div class="settings-version-tag" id="settingsVersionInfo">FieldCast Web v1.1.0</div>
         </div>
         <button class="icon-btn icon-only" id="closeSettingsBtn" aria-label="Close settings">✕</button>
       </div>
@@ -432,6 +436,15 @@
           <div class="conn-status" id="statusHdhr"></div>
           <div class="conn-status" id="statusM3u"></div>
         </div>
+
+        <!-- Broadcast Network -> Local Channel Mapping -->
+        <div class="config-section" id="networkBindingsSection">
+          <div class="config-section-head">
+            <h3>Broadcast Network → Local Channel Mapping</h3>
+          </div>
+          <p class="modal-sub">Map NFL networks to your exact local affiliate channel (e.g. NBC → your local OTA callsign) so one-click &ldquo;Tune&rdquo; buttons always pick the right station.</p>
+          <div class="form-grid-2" id="networkBindingsGrid"></div>
+        </div>
       </div>
 
       <div class="modal-footer">
@@ -449,6 +462,7 @@
 
   <script src="/vendor/hls.min.js"></script>
   <script src="/js/fieldRenderer.js"></script>
+  <script src="/js/courtRenderer.js"></script>
   <script src="/js/mediaController.js"></script>
   <script src="/js/app.js"></script>
 </body>

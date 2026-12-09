@@ -215,5 +215,23 @@ public class MainActivity extends Activity {
             prefs.edit().putBoolean(KEY_KEEP_AWAKE, keepOn).apply();
             runOnUiThread(() -> applyKeepScreenOn(keepOn));
         }
+
+        @JavascriptInterface
+        public String getAppVersion() {
+            try {
+                return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            } catch (Exception e) {
+                return "1.1.0";
+            }
+        }
+
+        @JavascriptInterface
+        public int getAppVersionCode() {
+            try {
+                return (int) getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode();
+            } catch (Exception e) {
+                return 2;
+            }
+        }
     }
 }

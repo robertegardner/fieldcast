@@ -96,13 +96,23 @@ function detectNetworkTag(name, currentProgram = '', channelNumber = '') {
     return '';
   }
 
-  // 1. Explicit network names in channel name or EPG (including WNBC, KNBC, NBC4, CBS2, FOX5, ABC7)
+  // 1. Explicit network names in channel name or EPG (including WNBC, KNBC, NBC4, CBS2, FOX5, ABC7, March Madness & conference nets)
+  if (/(?:^|[^a-z])cbssn|cbs\s*sports\s*net/i.test(combined)) return 'CBSSN';
+  if (/(?:^|[^a-z])espn2(?:[^a-z0-9]|$)/i.test(combined)) return 'ESPN2';
+  if (/(?:^|[^a-z])espnu(?:[^a-z0-9]|$)/i.test(combined)) return 'ESPNU';
+  if (/(?:^|[^a-z])sec\s*net|secn(?:[^a-z]|$)/i.test(combined)) return 'SECN';
+  if (/(?:^|[^a-z])acc\s*net|accn(?:[^a-z]|$)/i.test(combined)) return 'ACCN';
+  if (/(?:^|[^a-z])(?:big\s*ten\s*net|btn)(?:[^a-z]|$)/i.test(combined)) return 'BTN';
+  if (/(?:^|[^a-z])tnt(?:[^a-z]|$)/i.test(combined)) return 'TNT';
+  if (/(?:^|[^a-z])tbs(?:[^a-z]|$)/i.test(combined)) return 'TBS';
+  if (/(?:^|[^a-z])tru\s*tv(?:[^a-z]|$)/i.test(combined)) return 'truTV';
+  if (/(?:^|[^a-z])fs2(?:[^a-z0-9]|$)/i.test(combined)) return 'FS2';
+  if (/(?:^|[^a-z])fs1(?:[^a-z0-9]|$)/i.test(combined)) return 'FS1';
   if (/(?:^|[^a-z])(?:[wk]?nbc\d*|sunday\s+night\s+football)(?:[^a-z]|$)/i.test(combined)) return 'NBC';
   if (/(?:^|[^a-z])[wk]?cbs\d*(?:[^a-z]|$)/i.test(combined)) return 'CBS';
-  if (/(?:^|[^a-z])fs1(?:[^a-z]|$)/i.test(combined)) return 'FS1';
   if (/(?:^|[^a-z])fox\d*(?:[^a-z]|$)/i.test(combined) && !/\b(?:fs1|fs2|fox\s*news|fox\s*business|fox\s*weather)\b/i.test(combined)) return 'FOX';
   if (/(?:^|[^a-z])[wk]?abc\d*(?:[^a-z]|$)/i.test(combined)) return 'ABC';
-  if (/(?:^|[^a-z])espn(?:\d|\+)?(?:[^a-z]|$)/i.test(combined)) return 'ESPN';
+  if (/(?:^|[^a-z])espn(?:\+)?(?:[^a-z0-9]|$)/i.test(combined)) return 'ESPN';
   if (/(?:^|[^a-z])nfl\s*(?:network|net|n)(?:[^a-z]|$)/i.test(combined)) return 'NFL Network';
 
   // 2. Local US OTA FCC affiliate callsign lookup (only on primary subchannels like X.1 to avoid X.2/X.3 multicasters)

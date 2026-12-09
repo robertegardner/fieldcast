@@ -29,6 +29,9 @@ if (fs.existsSync(envPath)) {
   }
 }
 
+const pkg = require('../package.json');
+const APP_VERSION = pkg.version || '1.1.0';
+
 const app = express();
 const PREFERRED_PORT = Number(process.env.PORT || 3000);
 const MAX_PORT_ATTEMPTS = 100;
@@ -43,6 +46,7 @@ app.get('/api/health', (req, res) => {
   res.json({
     ok: true,
     service: 'fieldcast',
+    version: APP_VERSION,
     port: activePort,
     ffmpeg: transcoder.hasFfmpeg(),
     uptimeSec: Math.round(process.uptime()),
@@ -306,13 +310,26 @@ app.get('/api/media/proxy/hls', handleHlsProxy);
 app.get('/api/media/proxy/stream', handleDirectStreamProxy);
 app.get('/api/media/proxy/image', handleImageProxy);
 
-// Direct download of the built Chromebook Android APK
+// Direct download of the latest built Chromebook Android APK
 app.get('/downloads/fieldcast-chromebook.apk', (req, res) => {
-  const apkPath = path.join(__dirname, '..', 'dist', 'fieldcast-chromebook-v1.0.0.apk');
+  const distDir = path.join(__dirname, '..', 'dist');
+  const preferred = `fieldcast-chromebook-v${APP_VERSION}.apk`;
+  let fileName = preferred;
+  let apkPath = path.join(distDir, preferred);
+  if (!fs.existsSync(apkPath) && fs.existsSync(distDir)) {
+    const candidates = fs.readdirSync(distDir)
+      .filter(f => /^fieldcast-chromebook.*\.apk$/i.test(f))
+      .sort()
+      .reverse();
+    if (candidates.length) {
+      fileName = candidates[0];
+      apkPath = path.join(distDir, fileName);
+    }
+  }
   if (!fs.existsSync(apkPath)) {
     return res.status(404).json({ error: 'Chromebook APK not built yet.' });
   }
-  res.download(apkPath, 'fieldcast-chromebook-v1.0.0.apk');
+  res.download(apkPath, fileName);
 });
 
 // Local vendor bundle (offline-friendly HLS.js)

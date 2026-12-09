@@ -26,7 +26,7 @@ window.MediaController = (function () {
   let onChannelsUpdatedCb = () => {};
   let toastCb = () => {};
 
-  const BINDABLE_NETWORKS = ['NBC', 'CBS', 'FOX', 'ABC', 'ESPN', 'NFL Network', 'FS1'];
+  const BINDABLE_NETWORKS = ['NBC', 'CBS', 'FOX', 'ABC', 'ESPN', 'ESPN2', 'FS1', 'NFL Network', 'TNT', 'TBS', 'CBSSN', 'BTN', 'SECN', 'ACCN'];
 
   // Web Audio API Delay + Live Spectrum Visualizer
   let audioCtx = null;
@@ -575,7 +575,11 @@ window.MediaController = (function () {
     if (s === 'NFL NET' || s === 'NFLN' || s === 'NFL NETWORK') return 'NFL NETWORK';
     if (s === 'PEACOCK' || s === 'NBC SPORTS' || s === 'NBCSN') return 'NBC';
     if (s === 'PARAMOUNT+') return 'CBS';
-    if (s.startsWith('ESPN')) return 'ESPN';
+    if (s === 'SEC NETWORK' || s === 'SECN') return 'SECN';
+    if (s === 'ACC NETWORK' || s === 'ACCN') return 'ACCN';
+    if (s === 'BIG TEN NETWORK' || s === 'BTN') return 'BTN';
+    if (s === 'CBS SPORTS NETWORK' || s === 'CBSSN') return 'CBSSN';
+    if (s === 'ESPN2' || s === 'ESPNU' || s === 'ESPN+') return s;
     return s;
   }
 
