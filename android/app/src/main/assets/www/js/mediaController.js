@@ -16,6 +16,7 @@ window.MediaController = (function () {
   let channelsBySource = { jellyfin: [], plex: [], hdhomerun: [], m3u: [], presets: [] };
   let sourceMeta = {};
   let networkBindings = {};
+  let streamingFallback = 'smart';
   let currentGameBroadcasts = [];
   let currentChannel = null;
   let activeSessionId = null;
@@ -26,7 +27,56 @@ window.MediaController = (function () {
   let onChannelsUpdatedCb = () => {};
   let toastCb = () => {};
 
-  const BINDABLE_NETWORKS = ['NBC', 'CBS', 'FOX', 'ABC', 'ESPN', 'ESPN2', 'FS1', 'NFL Network', 'TNT', 'TBS', 'CBSSN', 'BTN', 'SECN', 'ACCN'];
+  const BINDABLE_NETWORKS = [
+    'NBC', 'CBS', 'FOX', 'ABC', 'ESPN', 'ESPN2', 'ESPNU', 'ESPN+',
+    'Prime Video', 'Peacock', 'Paramount+', 'FS1', 'NFL Network',
+    'TNT', 'TBS', 'CBSSN', 'BTN', 'SECN', 'ACCN'
+  ];
+
+  const STREAMING_PROVIDERS = {
+    yttv: {
+      id: 'yttv',
+      name: 'YouTube TV',
+      webUrl: 'https://tv.youtube.com/live',
+      androidPackage: 'com.google.android.apps.youtube.unplugged'
+    },
+    espn: {
+      id: 'espn',
+      name: 'ESPN Watch',
+      webUrl: 'https://www.espn.com/watch/',
+      androidPackage: 'com.espn.score_center'
+    },
+    prime: {
+      id: 'prime',
+      name: 'Prime Video',
+      webUrl: 'https://www.amazon.com/gp/video/sports',
+      androidPackage: 'com.amazon.avod.thirdpartyclient'
+    },
+    peacock: {
+      id: 'peacock',
+      name: 'Peacock',
+      webUrl: 'https://www.peacocktv.com/watch/sports',
+      androidPackage: 'com.peacocktv.peacockandroid'
+    },
+    paramount: {
+      id: 'paramount',
+      name: 'Paramount+',
+      webUrl: 'https://www.paramountplus.com/live-tv/',
+      androidPackage: 'com.cbs.app'
+    },
+    foxsports: {
+      id: 'foxsports',
+      name: 'FOX Sports',
+      webUrl: 'https://www.foxsports.com/live',
+      androidPackage: 'com.foxsports.videogo'
+    },
+    nbcsports: {
+      id: 'nbcsports',
+      name: 'NBC Sports',
+      webUrl: 'https://www.nbcsports.com/live',
+      androidPackage: 'com.nbcsports.apps.nbcsports'
+    }
+  };
 
   // Web Audio API Delay + Live Spectrum Visualizer
   let audioCtx = null;
@@ -81,6 +131,7 @@ window.MediaController = (function () {
     els.cfgPlexToken = document.getElementById('cfgPlexToken');
     els.cfgHdhrUrl = document.getElementById('cfgHdhrUrl');
     els.cfgM3uUrl = document.getElementById('cfgM3uUrl');
+    els.cfgStreamingFallback = document.getElementById('cfgStreamingFallback');
     els.networkBindingsSection = document.getElementById('networkBindingsSection');
     els.networkBindingsGrid = document.getElementById('networkBindingsGrid');
     els.saveFeedback = document.getElementById('saveFeedback');
@@ -573,8 +624,10 @@ window.MediaController = (function () {
     const s = String(raw || '').trim().toUpperCase();
     if (!s) return '';
     if (s === 'NFL NET' || s === 'NFLN' || s === 'NFL NETWORK') return 'NFL NETWORK';
-    if (s === 'PEACOCK' || s === 'NBC SPORTS' || s === 'NBCSN') return 'NBC';
-    if (s === 'PARAMOUNT+') return 'CBS';
+    if (s === 'PRIME' || s === 'AMAZON' || s === 'AMAZON PRIME' || s === 'PRIME VIDEO') return 'PRIME VIDEO';
+    if (s === 'PEACOCK') return 'PEACOCK';
+    if (s === 'PARAMOUNT+' || s === 'PARAMOUNT PLUS') return 'PARAMOUNT+';
+    if (s === 'NBC SPORTS' || s === 'NBCSN') return 'NBC';
     if (s === 'SEC NETWORK' || s === 'SECN') return 'SECN';
     if (s === 'ACC NETWORK' || s === 'ACCN') return 'ACCN';
     if (s === 'BIG TEN NETWORK' || s === 'BTN') return 'BTN';
@@ -595,11 +648,81 @@ window.MediaController = (function () {
     };
     for (const raw of (broadcasts || [])) {
       push(raw);
-      for (const part of String(raw || '').split(/[\/,&+]+/)) {
+      for (const part of String(raw || '').split(/[\/,&]+/)) {
         push(part);
       }
     }
     return out;
+  }
+
+  function makeStreamingTarget(providerId, networkLabel = '') {
+    const p = STREAMING_PROVIDERS[providerId];
+    if (!p) return null;
+    return {
+      id: p.id,
+      source: 'stream',
+      name: p.name,
+      webUrl: p.webUrl,
+      androidPackage: p.androidPackage,
+      networkLabel: networkLabel || p.name,
+      isExternal: true
+    };
+  }
+
+  function resolveStreamingFallback(nets) {
+    const mode = streamingFallback || 'smart';
+    if (mode === 'off') return null;
+
+    for (const net of nets) {
+      if (net === 'PRIME VIDEO') return makeStreamingTarget('prime', net);
+      if (net === 'PEACOCK') return makeStreamingTarget('peacock', net);
+      if (net === 'PARAMOUNT+') return makeStreamingTarget('paramount', net);
+      if (net === 'ESPN+') return makeStreamingTarget('espn', net);
+
+      if (mode === 'yttv') {
+        return makeStreamingTarget('yttv', net);
+      }
+
+      if (mode === 'network') {
+        if (['ESPN', 'ESPN2', 'ESPNU', 'SECN', 'ACCN', 'ABC'].includes(net)) return makeStreamingTarget('espn', net);
+        if (['FOX', 'FS1', 'FS2', 'BTN'].includes(net)) return makeStreamingTarget('foxsports', net);
+        if (net === 'NBC') return makeStreamingTarget('nbcsports', net);
+        if (net === 'CBS' || net === 'CBSSN') return makeStreamingTarget('paramount', net);
+        return makeStreamingTarget('yttv', net);
+      }
+
+      // 'smart' defaults: ESPN family -> ESPN Watch, cable/broadcast -> YouTube TV
+      if (['ESPN', 'ESPN2', 'ESPNU', 'SECN', 'ACCN'].includes(net)) {
+        return makeStreamingTarget('espn', net);
+      }
+      if (['NBC', 'CBS', 'FOX', 'ABC', 'FS1', 'FS2', 'TNT', 'TBS', 'TRUTV', 'NFL NETWORK', 'CBSSN', 'BTN', 'CW'].includes(net)) {
+        return makeStreamingTarget('yttv', net);
+      }
+    }
+    return null;
+  }
+
+  function launchStreamingTarget(target) {
+    if (!target || !target.webUrl) return;
+    if (window.FieldCastAndroid && typeof window.FieldCastAndroid.openStreamingApp === 'function') {
+      try {
+        window.FieldCastAndroid.openStreamingApp(target.androidPackage || '', target.webUrl);
+        toastCb(`Launching ${target.name} — snap side-by-side and use +Graphics Delay to stay spoiler-free.`);
+        return;
+      } catch (err) {
+        console.warn('[MediaController] Android app launch failed, falling back to browser:', err.message);
+      }
+    }
+
+    const w = Math.min(1040, Math.max(680, Math.round(window.screen.availWidth * 0.55)));
+    const h = Math.min(680, Math.max(460, Math.round(window.screen.availHeight * 0.65)));
+    const popup = window.open(target.webUrl, 'fieldcast_streaming_companion', `width=${w},height=${h},resizable=yes,scrollbars=yes`);
+    if (!popup) {
+      window.open(target.webUrl, '_blank', 'noopener');
+    } else {
+      popup.focus?.();
+    }
+    toastCb(`Opened ${target.name} in companion window — use +Graphics Delay slider to sync.`);
   }
 
   function findBoundChannel(netUpper, allChannels) {
@@ -608,6 +731,9 @@ window.MediaController = (function () {
     );
     if (!entry || !entry[1]) return null;
     const binding = entry[1];
+    if (binding.source === 'stream') {
+      return makeStreamingTarget(binding.channelId, entry[0]);
+    }
     return allChannels.find(ch =>
       ch.source === binding.source && ch.id === binding.channelId
     ) || allChannels.find(ch =>
@@ -633,6 +759,7 @@ window.MediaController = (function () {
         presets: sourceMeta.presets?.channels || []
       };
       networkBindings = data.networkBindings || {};
+      streamingFallback = data.streamingFallback || 'smart';
 
       // Auto-select first configured tab with channels if default Jellyfin is empty
       if (!sourceMeta.jellyfin?.configured) {
@@ -659,19 +786,19 @@ window.MediaController = (function () {
     if (!nets.length) return null;
     const all = getAllChannels();
 
-    // 1. User-saved network bindings always win
+    // 1. User-saved network bindings always win (local tuner OR streaming app)
     for (const net of nets) {
       const bound = findBoundChannel(net, all);
       if (bound) return bound;
     }
 
-    // 2. Auto-detected networkTag (includes US FCC affiliate callsign lookup)
+    // 2. Auto-detected local tuner networkTag (includes US FCC affiliate callsign lookup)
     for (const net of nets) {
       const match = all.find(ch => ch.networkTag && canonicalNetworkName(ch.networkTag) === net);
       if (match) return match;
     }
 
-    // 3. Channel name match (avoiding news spinoffs like CNBC/MSNBC/Fox News)
+    // 3. Local channel name match (avoiding news spinoffs like CNBC/MSNBC/Fox News)
     for (const net of nets) {
       const match = all.find(ch => {
         const up = String(ch.name || '').toUpperCase();
@@ -681,23 +808,23 @@ window.MediaController = (function () {
       if (match) return match;
     }
 
-    return null;
+    // 4. Streaming service fallback (YouTube TV, Prime Video, ESPN Watch, Peacock, Paramount+)
+    return resolveStreamingFallback(nets);
   }
 
   function tuneMatchingChannel(broadcasts, mode = null) {
     const match = findBestMatchForBroadcasts(broadcasts);
     if (match) {
+      if (match.isExternal || match.source === 'stream') {
+        launchStreamingTarget(match);
+        return true;
+      }
       tuneChannel(match, mode || (audioOnlyMode ? 'audio' : 'video'));
       return true;
     }
     const primaryNet = expandBroadcastTokens(broadcasts)[0] || (broadcasts?.[0] || 'this network');
-    if (getAllChannels().length > 0) {
-      openSettingsModal({ focusNetwork: primaryNet });
-      toastCb(`No channel auto-matched ${primaryNet} — pick your local ${primaryNet} channel below and Save.`);
-    } else {
-      openSettingsModal();
-      toastCb(`No local tuner channel matched ${broadcasts.join('/')}. Connect Jellyfin, Plex, or HDHomeRun.`);
-    }
+    openSettingsModal({ focusNetwork: primaryNet });
+    toastCb(`No channel or streaming app mapped for ${primaryNet} — choose one below and Save.`);
     return false;
   }
 
@@ -911,12 +1038,7 @@ window.MediaController = (function () {
   function renderNetworkBindingsForm(savedBindings = {}, focusNetwork = '') {
     if (!els.networkBindingsGrid) return;
     const all = getAllChannels();
-
-    if (!all.length) {
-      els.networkBindingsGrid.innerHTML = `<div style="grid-column:1/-1;font-size:11.5px;color:var(--text-muted);">Save a tuner above first to load your channel lineup here.</div>`;
-      return;
-    }
-
+    const providers = Object.values(STREAMING_PROVIDERS);
     const focusCanon = canonicalNetworkName(focusNetwork);
 
     els.networkBindingsGrid.innerHTML = BINDABLE_NETWORKS.map(net => {
@@ -927,10 +1049,23 @@ window.MediaController = (function () {
       const isFocused = focusCanon && focusCanon === netCanon;
 
       const options = [`<option value="">Auto-detect</option>`];
-      for (const ch of all) {
-        const val = `${ch.source}::${ch.id}`;
-        const label = `[${formatSourceShort(ch.source)}] ${ch.number ? ch.number + ' ' : ''}${ch.name}`;
-        options.push(`<option value="${escapeHtml(val)}" ${val === selectedKey ? 'selected' : ''}>${escapeHtml(label)}</option>`);
+
+      // Streaming apps optgroup (always available, even before configuring local tuners)
+      options.push('<optgroup label="Streaming Apps / Companion Pop-Out">');
+      for (const p of providers) {
+        const val = `stream::${p.id}`;
+        options.push(`<option value="${escapeHtml(val)}" ${val === selectedKey ? 'selected' : ''}>[App] ${escapeHtml(p.name)}</option>`);
+      }
+      options.push('</optgroup>');
+
+      if (all.length) {
+        options.push('<optgroup label="Local Tuners (HDHR / Jellyfin / Plex / M3U)">');
+        for (const ch of all) {
+          const val = `${ch.source}::${ch.id}`;
+          const label = `[${formatSourceShort(ch.source)}] ${ch.number ? ch.number + ' ' : ''}${ch.name}`;
+          options.push(`<option value="${escapeHtml(val)}" ${val === selectedKey ? 'selected' : ''}>${escapeHtml(label)}</option>`);
+        }
+        options.push('</optgroup>');
       }
 
       return `
@@ -973,8 +1108,11 @@ window.MediaController = (function () {
       els.cfgHdhrUrl.value = cfg.hdhomerun?.url || '';
       els.cfgM3uUrl.value = cfg.m3u?.url || '';
       networkBindings = cfg.networkBindings || networkBindings || {};
+      streamingFallback = cfg.streamingFallback || streamingFallback || 'smart';
+      if (els.cfgStreamingFallback) els.cfgStreamingFallback.value = streamingFallback;
       renderNetworkBindingsForm(networkBindings, focusNetwork);
     } catch {
+      if (els.cfgStreamingFallback) els.cfgStreamingFallback.value = streamingFallback;
       renderNetworkBindingsForm(networkBindings, focusNetwork);
     }
   }
@@ -997,6 +1135,11 @@ window.MediaController = (function () {
         const sep = val.indexOf('::');
         const src = val.slice(0, sep);
         const chId = val.slice(sep + 2);
+        if (src === 'stream') {
+          const p = STREAMING_PROVIDERS[chId];
+          bindingsPayload[net] = { source: 'stream', channelId: chId, number: '', name: p ? p.name : chId };
+          return;
+        }
         const ch = all.find(c => c.source === src && c.id === chId);
         bindingsPayload[net] = ch
           ? { source: ch.source, channelId: ch.id, number: ch.number || '', name: ch.name }
@@ -1020,6 +1163,7 @@ window.MediaController = (function () {
       m3u: {
         url: els.cfgM3uUrl.value.trim()
       },
+      streamingFallback: els.cfgStreamingFallback ? els.cfgStreamingFallback.value : streamingFallback,
       ...(Object.keys(bindingsPayload).length ? { networkBindings: bindingsPayload } : {})
     };
   }

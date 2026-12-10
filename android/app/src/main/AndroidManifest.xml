@@ -8,6 +8,21 @@
     <!-- Required for ChromeOS / non-touch Chromebooks -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
+    <!-- Android 11+ package visibility for launching companion streaming apps -->
+    <queries>
+        <package android:name="com.google.android.apps.youtube.unplugged" />
+        <package android:name="com.amazon.avod.thirdpartyclient" />
+        <package android:name="com.espn.score_center" />
+        <package android:name="com.peacocktv.peacockandroid" />
+        <package android:name="com.cbs.app" />
+        <package android:name="com.foxsports.videogo" />
+        <package android:name="com.nbcsports.apps.nbcsports" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="true"
         android:hardwareAccelerated="true"

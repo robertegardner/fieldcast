@@ -3,8 +3,10 @@ package com.fieldcast.chromebook;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
@@ -221,7 +223,7 @@ public class MainActivity extends Activity {
             try {
                 return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
             } catch (Exception e) {
-                return "1.1.0";
+                return "1.2.0";
             }
         }
 
@@ -230,8 +232,52 @@ public class MainActivity extends Activity {
             try {
                 return (int) getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode();
             } catch (Exception e) {
-                return 2;
+                return 3;
             }
+        }
+
+        @JavascriptInterface
+        public boolean openStreamingApp(String packageName, String webUrl) {
+            runOnUiThread(() -> {
+                boolean launched = false;
+                if (packageName != null && !packageName.trim().isEmpty()) {
+                    String pkg = packageName.trim();
+                    // 1. Try opening the specific URL directly inside the target Android app
+                    if (webUrl != null && !webUrl.trim().isEmpty()) {
+                        try {
+                            Intent appUrlIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(webUrl.trim()));
+                            appUrlIntent.setPackage(pkg);
+                            appUrlIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            if (appUrlIntent.resolveActivity(getPackageManager()) != null) {
+                                startActivity(appUrlIntent);
+                                launched = true;
+                            }
+                        } catch (Exception ignored) {}
+                    }
+                    // 2. Fallback: launch the installed Android app directly
+                    if (!launched) {
+                        try {
+                            Intent launchIntent = getPackageManager().getLaunchIntentForPackage(pkg);
+                            if (launchIntent != null) {
+                                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                                startActivity(launchIntent);
+                                launched = true;
+                            }
+                        } catch (Exception ignored) {}
+                    }
+                }
+                // 3. Fallback: open web URL in Chromebook Chrome browser
+                if (!launched && webUrl != null && !webUrl.trim().isEmpty()) {
+                    try {
+                        Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(webUrl.trim()));
+                        browserIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(browserIntent);
+                    } catch (Exception e) {
+                        Toast.makeText(MainActivity.this, "Could not open stream: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                    }
+                }
+            });
+            return true;
         }
     }
 }

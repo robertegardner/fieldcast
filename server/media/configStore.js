@@ -36,7 +36,8 @@ function defaultConfig() {
       url: process.env.M3U_URL || ''
     },
     presets: parseEnvPresets(process.env.LOCAL_PRESETS),
-    networkBindings: {} // e.g. { "CBS": { source: "jellyfin", channelId: "...", name: "CBS 4.1" } }
+    networkBindings: {}, // e.g. { "CBS": { source: "jellyfin", channelId: "...", name: "CBS 4.1" } }
+    streamingFallback: 'smart' // 'smart' | 'yttv' | 'network' | 'off'
   };
 }
 
@@ -51,7 +52,8 @@ function loadConfig() {
         hdhomerun: { ...base.hdhomerun, ...(file.hdhomerun || {}) },
         m3u: { ...base.m3u, ...(file.m3u || {}) },
         presets: Array.isArray(file.presets) ? file.presets : base.presets,
-        networkBindings: { ...base.networkBindings, ...(file.networkBindings || {}) }
+        networkBindings: { ...base.networkBindings, ...(file.networkBindings || {}) },
+        streamingFallback: file.streamingFallback || base.streamingFallback
       };
     }
   } catch (err) {
@@ -62,6 +64,11 @@ function loadConfig() {
 
 function saveConfig(partial) {
   const current = loadConfig();
+  const allowedFallbacks = new Set(['smart', 'yttv', 'network', 'off']);
+  const nextFallback = allowedFallbacks.has(partial.streamingFallback)
+    ? partial.streamingFallback
+    : (current.streamingFallback || 'smart');
+
   const next = {
     jellyfin: {
       url: (partial.jellyfin?.url ?? current.jellyfin.url)
@@ -95,7 +102,8 @@ function saveConfig(partial) {
         if (!v || !v.channelId) delete merged[k];
       }
       return merged;
-    })()
+    })(),
+    streamingFallback: nextFallback
   };
 
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -124,7 +132,8 @@ function getSafeConfigForClient() {
       url: cfg.m3u.url
     },
     presets: cfg.presets,
-    networkBindings: cfg.networkBindings
+    networkBindings: cfg.networkBindings,
+    streamingFallback: cfg.streamingFallback || 'smart'
   };
 }
 

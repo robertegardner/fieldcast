@@ -25,7 +25,7 @@
         <div class="brand-text">
           <div class="brand-title-row">
             <h1 class="brand-title">FIELDCAST</h1>
-            <span class="version-pill" id="appVersionBadge" title="FieldCast version">v1.1.0</span>
+            <span class="version-pill" id="appVersionBadge" title="FieldCast version">v1.2.0</span>
           </div>
           <span class="brand-sub" id="weekLabel">NFL LIVE</span>
         </div>
@@ -437,12 +437,21 @@
           <div class="conn-status" id="statusM3u"></div>
         </div>
 
-        <!-- Broadcast Network -> Local Channel Mapping -->
+        <!-- Broadcast Network -> Local Channel & Streaming App Mapping -->
         <div class="config-section" id="networkBindingsSection">
           <div class="config-section-head">
-            <h3>Broadcast Network → Local Channel Mapping</h3>
+            <h3>Broadcast Network → Local Channel &amp; Streaming Apps</h3>
           </div>
-          <p class="modal-sub">Map NFL networks to your exact local affiliate channel (e.g. NBC → your local OTA callsign) so one-click &ldquo;Tune&rdquo; buttons always pick the right station.</p>
+          <p class="modal-sub">Map NFL &amp; NCAA networks to a local tuner channel (HDHomeRun / Jellyfin / Plex) or launch a companion streaming app (YouTube TV, Prime Video, ESPN Watch, Peacock, Paramount+).</p>
+          <label class="field-label">
+            <span>Unmatched Network Streaming Fallback (when no local tuner channel matches)</span>
+            <select id="cfgStreamingFallback">
+              <option value="smart">Smart Defaults (Prime → Prime Video, ESPN → ESPN Watch, Peacock → Peacock, Cable → YouTube TV)</option>
+              <option value="yttv">Always launch YouTube TV (Prime Video still opens Amazon Prime)</option>
+              <option value="network">Prefer individual Network Apps (ESPN Watch, FOX Sports, NBC Sports, Prime, Peacock)</option>
+              <option value="off">Off — local tuners only (open Settings when unmatched)</option>
+            </select>
+          </label>
           <div class="form-grid-2" id="networkBindingsGrid"></div>
         </div>
       </div>

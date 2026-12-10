@@ -1,6 +1,6 @@
 {
   "name": "fieldcast",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Self-hosted live sports graphical tracker (NFL & NCAA Basketball) with local Plex, Jellyfin, HDHomeRun, and live audio/radio tuner integration",
   "main": "server/index.js",
   "type": "commonjs",

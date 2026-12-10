@@ -193,7 +193,8 @@ app.get('/api/media/channels', async (req, res) => {
 
   res.json({
     sources,
-    networkBindings: cfg.networkBindings || {}
+    networkBindings: cfg.networkBindings || {},
+    streamingFallback: cfg.streamingFallback || 'smart'
   });
 });
 

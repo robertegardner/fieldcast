@@ -50,6 +50,7 @@ public class MediaTunerService {
         cfg.put("m3u", new JSONObject().put("url", ""));
         cfg.put("presets", new JSONArray());
         cfg.put("networkBindings", new JSONObject());
+        cfg.put("streamingFallback", "smart");
         return cfg;
     }
 
@@ -67,6 +68,7 @@ public class MediaTunerService {
             if (saved.has("m3u")) base.put("m3u", saved.getJSONObject("m3u"));
             if (saved.has("presets")) base.put("presets", saved.getJSONArray("presets"));
             if (saved.has("networkBindings")) base.put("networkBindings", saved.getJSONObject("networkBindings"));
+            if (saved.has("streamingFallback")) base.put("streamingFallback", saved.optString("streamingFallback", "smart"));
         } catch (Exception ignored) {}
         return base;
     }
@@ -101,6 +103,29 @@ public class MediaTunerService {
         if (partial.has("presets")) {
             cur.put("presets", partial.getJSONArray("presets"));
         }
+        if (partial.has("networkBindings") && partial.optJSONObject("networkBindings") != null) {
+            JSONObject nbCur = cur.optJSONObject("networkBindings");
+            if (nbCur == null) nbCur = new JSONObject();
+            JSONObject nbIn = partial.getJSONObject("networkBindings");
+            java.util.Iterator<String> keys = nbIn.keys();
+            while (keys.hasNext()) {
+                String k = keys.next();
+                if (nbIn.isNull(k)) {
+                    nbCur.remove(k);
+                } else {
+                    JSONObject v = nbIn.optJSONObject(k);
+                    if (v == null || v.optString("channelId", "").isEmpty()) nbCur.remove(k);
+                    else nbCur.put(k, v);
+                }
+            }
+            cur.put("networkBindings", nbCur);
+        }
+        if (partial.has("streamingFallback")) {
+            String fb = partial.optString("streamingFallback", "smart");
+            if ("smart".equals(fb) || "yttv".equals(fb) || "network".equals(fb) || "off".equals(fb)) {
+                cur.put("streamingFallback", fb);
+            }
+        }
         try (FileOutputStream fos = new FileOutputStream(configFile)) {
             fos.write(cur.toString(2).getBytes(StandardCharsets.UTF_8));
         }
@@ -125,6 +150,7 @@ public class MediaTunerService {
         out.put("m3u", cfg.getJSONObject("m3u"));
         out.put("presets", cfg.getJSONArray("presets"));
         out.put("networkBindings", cfg.getJSONObject("networkBindings"));
+        out.put("streamingFallback", cfg.optString("streamingFallback", "smart"));
         return out;
     }
 
@@ -333,7 +359,8 @@ public class MediaTunerService {
 
         return new JSONObject()
             .put("sources", sources)
-            .put("networkBindings", cfg.getJSONObject("networkBindings"));
+            .put("networkBindings", cfg.getJSONObject("networkBindings"))
+            .put("streamingFallback", cfg.optString("streamingFallback", "smart"));
     }
 
     private JSONArray listJellyfinChannels(JSONObject cfg) throws Exception {
