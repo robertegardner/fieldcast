@@ -16,6 +16,7 @@ const {
   makeProxyHref
 } = require('./media/streamProxy');
 const transcoder = require('./media/transcoder');
+const googleTv = require('./media/googleTv');
 
 // Load .env if present (minimal zero-dep loader)
 const envPath = path.join(__dirname, '..', '.env');
@@ -30,7 +31,7 @@ if (fs.existsSync(envPath)) {
 }
 
 const pkg = require('../package.json');
-const APP_VERSION = pkg.version || '1.1.0';
+const APP_VERSION = pkg.version || '1.3.0';
 
 const app = express();
 const PREFERRED_PORT = Number(process.env.PORT || 3000);
@@ -49,6 +50,7 @@ app.get('/api/health', (req, res) => {
     version: APP_VERSION,
     port: activePort,
     ffmpeg: transcoder.hasFfmpeg(),
+    adb: googleTv.hasAdb(),
     uptimeSec: Math.round(process.uptime()),
     timestamp: new Date().toISOString()
   });
@@ -138,6 +140,10 @@ app.post('/api/media/test', async (req, res) => {
       const result = await hdhomerun.listM3uChannels(url);
       return res.json({ ok: true, channelCount: result.channels.length });
     }
+    if (source === 'googletv') {
+      const host = override?.host ?? saved.googleTv?.host ?? '';
+      return res.json(await googleTv.testConnection(host));
+    }
     return res.status(400).json({ ok: false, error: `Unknown source '${source}'` });
   } catch (err) {
     return res.json({ ok: false, error: err.message });
@@ -194,7 +200,14 @@ app.get('/api/media/channels', async (req, res) => {
   res.json({
     sources,
     networkBindings: cfg.networkBindings || {},
-    streamingFallback: cfg.streamingFallback || 'smart'
+    streamingFallback: cfg.streamingFallback || 'smart',
+    googleTv: {
+      configured: Boolean(cfg.googleTv?.host),
+      adbAvailable: googleTv.hasAdb(),
+      host: cfg.googleTv?.host || '',
+      captureChannel: cfg.googleTv?.captureChannel || null,
+      apps: googleTv.listSupportedApps()
+    }
   });
 });
 
@@ -302,6 +315,69 @@ app.post('/api/media/stop', (req, res) => {
   if (sessionId) transcoder.stopSession(sessionId);
   else transcoder.stopAllSessions();
   res.json({ ok: true });
+});
+
+// ========================
+// GOOGLE TV STREAMER ADB REMOTE API
+// ========================
+
+app.get('/api/streamer/status', async (req, res) => {
+  const cfg = loadConfig();
+  const host = cfg.googleTv?.host || '';
+  if (!host) {
+    return res.json({ ok: true, configured: false, adbAvailable: googleTv.hasAdb(), host: '' });
+  }
+  const test = await googleTv.testConnection(host);
+  res.json({
+    ...test,
+    configured: true,
+    adbAvailable: googleTv.hasAdb(),
+    host,
+    captureChannel: cfg.googleTv?.captureChannel || null
+  });
+});
+
+app.post('/api/streamer/pair', async (req, res) => {
+  const cfg = loadConfig();
+  const host = req.body?.host || cfg.googleTv?.host || '';
+  const result = await googleTv.pairDevice(host, req.body?.pairPort, req.body?.code);
+  res.status(result.ok ? 200 : 400).json(result);
+});
+
+app.post('/api/streamer/key', async (req, res) => {
+  const cfg = loadConfig();
+  const host = req.body?.host || cfg.googleTv?.host || '';
+  if (!host) return res.status(400).json({ ok: false, error: 'Google TV Streamer IP is not configured.' });
+  try {
+    const result = await googleTv.sendKey(host, req.body?.key);
+    res.json(result);
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/streamer/text', async (req, res) => {
+  const cfg = loadConfig();
+  const host = req.body?.host || cfg.googleTv?.host || '';
+  if (!host) return res.status(400).json({ ok: false, error: 'Google TV Streamer IP is not configured.' });
+  try {
+    const result = await googleTv.sendText(host, req.body?.text);
+    res.json(result);
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/streamer/launch', async (req, res) => {
+  const cfg = loadConfig();
+  const host = req.body?.host || cfg.googleTv?.host || '';
+  if (!host) return res.status(400).json({ ok: false, error: 'Google TV Streamer IP is not configured.' });
+  try {
+    const result = await googleTv.launchApp(host, req.body?.appId, req.body?.url);
+    res.json(result);
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err.message });
+  }
 });
 
 // Stream, transcoder & image proxies

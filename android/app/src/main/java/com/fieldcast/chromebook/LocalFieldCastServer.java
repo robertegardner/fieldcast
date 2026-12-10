@@ -130,7 +130,7 @@ public class LocalFieldCastServer {
     private void route(String method, String path, Map<String, String> query,
                        Map<String, String> reqHeaders, byte[] body, OutputStream out) throws Exception {
         if ("/api/health".equals(path)) {
-            String appVer = "1.1.0";
+            String appVer = "1.3.0";
             try {
                 appVer = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
             } catch (Exception ignored) {}
@@ -138,6 +138,7 @@ public class LocalFieldCastServer {
                 .put("ok", true)
                 .put("service", "fieldcast-chromebook")
                 .put("version", appVer)
+                .put("adb", false)
                 .put("timestamp", Instant.now().toString());
             sendJson(out, 200, h.toString());
             return;
@@ -233,6 +234,15 @@ public class LocalFieldCastServer {
 
         if ("/api/media/stop".equals(path) && "POST".equals(method)) {
             sendJson(out, 200, "{\"ok\":true}");
+            return;
+        }
+
+        if (path.startsWith("/api/streamer/")) {
+            JSONObject err = new JSONObject()
+                .put("ok", false)
+                .put("adbAvailable", false)
+                .put("error", "Google TV Streamer ADB control requires your FieldCast Docker LAN server. Enter its URL in Tuners & Lab -> Remote FieldCast Lab URL.");
+            sendJson(out, 400, err.toString());
             return;
         }
 

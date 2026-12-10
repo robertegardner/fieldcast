@@ -8,7 +8,7 @@
  */
 
 (function () {
-  const WEB_UI_VERSION = '1.2.0';
+  const WEB_UI_VERSION = '1.3.0';
 
   const SPORT_CONFIG = {
     nfl: {
@@ -121,6 +121,7 @@
     let serverVer = WEB_UI_VERSION;
     let serviceName = 'fieldcast';
     let hasFfmpeg = null;
+    let hasAdb = null;
     try {
       const res = await fetch('/api/health');
       if (res.ok) {
@@ -128,6 +129,7 @@
         if (h.version) serverVer = String(h.version);
         if (h.service) serviceName = String(h.service);
         if (typeof h.ffmpeg === 'boolean') hasFfmpeg = h.ffmpeg;
+        if (typeof h.adb === 'boolean') hasAdb = h.adb;
       }
     } catch {}
 
@@ -160,7 +162,7 @@
         badgeEl.title = `Web UI v${WEB_UI_VERSION} · Server v${serverVer} (${serviceName})`;
       } else {
         badgeEl.textContent = `v${WEB_UI_VERSION}`;
-        badgeEl.title = `FieldCast Web & Server v${serverVer}${hasFfmpeg !== null ? ` · FFmpeg ${hasFfmpeg ? 'ready' : 'not installed'}` : ''}`;
+        badgeEl.title = `FieldCast Web & Server v${serverVer}${hasFfmpeg !== null ? ` · FFmpeg ${hasFfmpeg ? 'ready' : 'not installed'}` : ''}${hasAdb !== null ? ` · ADB ${hasAdb ? 'ready' : 'not installed'}` : ''}`;
       }
     }
 
@@ -171,6 +173,9 @@
       }
       if (hasFfmpeg !== null) {
         parts.push(`FFmpeg: ${hasFfmpeg ? 'Ready' : 'Not installed'}`);
+      }
+      if (hasAdb !== null) {
+        parts.push(`ADB: ${hasAdb ? 'Ready' : 'Not installed'}`);
       }
       settingsInfoEl.textContent = parts.join(' · ');
     }
@@ -462,11 +467,15 @@
       const matched = window.MediaController.findBestMatchForBroadcasts(broadcasts);
       quickTuneBtn.classList.remove('hidden');
       quickTuneBtn.textContent = matched
-        ? (matched.isExternal ? `Watch on ${matched.name} ↗` : `Tune ${matched.name}`)
+        ? (matched.isGoogleTv
+            ? `${matched.captureLabel || 'TV'} · ${matched.name}`
+            : (matched.isExternal ? `Watch on ${matched.name} ↗` : `Tune ${matched.name}`))
         : `Tune ${broadcasts[0]}`;
-      quickTuneBtn.title = matched?.isExternal
-        ? `Open ${matched.name} for ${broadcasts.join(' / ')}`
-        : `Tune matching local channel for ${broadcasts.join(' / ')}`;
+      quickTuneBtn.title = matched?.isGoogleTv
+        ? `Launch ${matched.name} on Google TV Streamer & tune ${matched.captureLabel || 'Capture Channel'}`
+        : (matched?.isExternal
+            ? `Open ${matched.name} for ${broadcasts.join(' / ')}`
+            : `Tune matching local channel for ${broadcasts.join(' / ')}`);
       quickTuneBtn.onclick = () => window.MediaController.tuneMatchingChannel(broadcasts);
     } else {
       bcChip.classList.add('hidden');
@@ -839,7 +848,12 @@
         : window.FieldRenderer.renderMiniFieldHtml(g);
 
       const wallMatch = net ? window.MediaController.findBestMatchForBroadcasts(g.broadcasts || []) : null;
-      const wallBtnLabel = wallMatch?.isExternal ? `${wallMatch.name} ↗` : `Tune ${net}`;
+      const wallBtnLabel = wallMatch?.isGoogleTv
+        ? `${wallMatch.captureLabel || 'TV'} · ${wallMatch.name}`
+        : (wallMatch?.isExternal ? `${wallMatch.name} ↗` : `Tune ${net}`);
+      const wallBtnTitle = wallMatch?.isGoogleTv
+        ? `Launch ${wallMatch.name} on Google TV Streamer & tune ${wallMatch.captureLabel || 'Capture Ch'}`
+        : (wallMatch?.isExternal ? `Open ${wallMatch.name}` : `Tune local ${net} channel`);
 
       return `
         <article class="rz-card ${isAlert ? 'is-redzone' : ''}" data-rz-gid="${esc(g.id)}">
@@ -870,7 +884,7 @@
               ${esc(g.situation?.lastPlayText || (net ? `Broadcast: ${net}` : g.status?.detail || ''))}
             </div>
             <div class="rz-actions">
-              ${net ? `<button class="ch-btn" data-rz-tune="${esc(g.id)}" title="${wallMatch?.isExternal ? `Open ${esc(wallMatch.name)}` : `Tune local ${esc(net)} channel`}">${esc(wallBtnLabel)}</button>` : ''}
+              ${net ? `<button class="ch-btn" data-rz-tune="${esc(g.id)}" title="${esc(wallBtnTitle)}">${esc(wallBtnLabel)}</button>` : ''}
               <button class="ch-btn" data-rz-open="${esc(g.id)}">Gamecast</button>
             </div>
           </div>

@@ -37,7 +37,11 @@ function defaultConfig() {
     },
     presets: parseEnvPresets(process.env.LOCAL_PRESETS),
     networkBindings: {}, // e.g. { "CBS": { source: "jellyfin", channelId: "...", name: "CBS 4.1" } }
-    streamingFallback: 'smart' // 'smart' | 'yttv' | 'network' | 'off'
+    streamingFallback: 'smart', // 'smart' | 'yttv' | 'network' | 'gtv' | 'off'
+    googleTv: {
+      host: (process.env.GOOGLE_TV_HOST || '').trim(),
+      captureChannel: null // e.g. { source: "plex", channelId: "1::0", number: "0", name: "Channel 0" }
+    }
   };
 }
 
@@ -53,7 +57,8 @@ function loadConfig() {
         m3u: { ...base.m3u, ...(file.m3u || {}) },
         presets: Array.isArray(file.presets) ? file.presets : base.presets,
         networkBindings: { ...base.networkBindings, ...(file.networkBindings || {}) },
-        streamingFallback: file.streamingFallback || base.streamingFallback
+        streamingFallback: file.streamingFallback || base.streamingFallback,
+        googleTv: { ...base.googleTv, ...(file.googleTv || {}) }
       };
     }
   } catch (err) {
@@ -64,10 +69,19 @@ function loadConfig() {
 
 function saveConfig(partial) {
   const current = loadConfig();
-  const allowedFallbacks = new Set(['smart', 'yttv', 'network', 'off']);
+  const allowedFallbacks = new Set(['smart', 'yttv', 'network', 'gtv', 'off']);
   const nextFallback = allowedFallbacks.has(partial.streamingFallback)
     ? partial.streamingFallback
     : (current.streamingFallback || 'smart');
+
+  const nextGoogleTv = {
+    host: (partial.googleTv?.host ?? current.googleTv?.host ?? '').trim(),
+    captureChannel: partial.googleTv && Object.prototype.hasOwnProperty.call(partial.googleTv, 'captureChannel')
+      ? (partial.googleTv.captureChannel && partial.googleTv.captureChannel.channelId
+          ? partial.googleTv.captureChannel
+          : null)
+      : (current.googleTv?.captureChannel || null)
+  };
 
   const next = {
     jellyfin: {
@@ -103,7 +117,8 @@ function saveConfig(partial) {
       }
       return merged;
     })(),
-    streamingFallback: nextFallback
+    streamingFallback: nextFallback,
+    googleTv: nextGoogleTv
   };
 
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -133,7 +148,8 @@ function getSafeConfigForClient() {
     },
     presets: cfg.presets,
     networkBindings: cfg.networkBindings,
-    streamingFallback: cfg.streamingFallback || 'smart'
+    streamingFallback: cfg.streamingFallback || 'smart',
+    googleTv: cfg.googleTv || { host: '', captureChannel: null }
   };
 }
 

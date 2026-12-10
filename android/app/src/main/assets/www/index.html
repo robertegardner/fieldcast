@@ -25,7 +25,7 @@
         <div class="brand-text">
           <div class="brand-title-row">
             <h1 class="brand-title">FIELDCAST</h1>
-            <span class="version-pill" id="appVersionBadge" title="FieldCast version">v1.2.0</span>
+            <span class="version-pill" id="appVersionBadge" title="FieldCast version">v1.3.0</span>
           </div>
           <span class="brand-sub" id="weekLabel">NFL LIVE</span>
         </div>
@@ -275,12 +275,16 @@
               <div class="source-tabs" role="tablist">
                 <button class="source-tab active" data-source="jellyfin">Jellyfin</button>
                 <button class="source-tab" data-source="plex">Plex</button>
-                <button class="source-tab" data-source="hdhomerun">HDHR / M3U</button>
-                <button class="source-tab" data-source="direct">URL / Radio</button>
+                <button class="source-tab" data-source="hdhomerun">HDHR</button>
+                <button class="source-tab" data-source="streamer" title="Google TV Streamer ADB Remote">Streamer</button>
+                <button class="source-tab" data-source="direct">URL/Radio</button>
               </div>
 
               <div class="channel-picker-body" id="channelPickerBody">
                 <div class="channel-list" id="channelList"></div>
+
+                <!-- Google TV Streamer ADB Remote Pane -->
+                <div class="streamer-remote-pane hidden" id="streamerRemotePane"></div>
 
                 <!-- Direct URL / Radio Input Pane -->
                 <div class="direct-url-pane hidden" id="directUrlPane">
@@ -342,7 +346,7 @@
         <div>
           <h2 id="settingsTitle">Homelab Media &amp; Tuner Connections</h2>
           <p class="modal-sub">Saved locally on the FieldCast server in <code>data/config.json</code>. Credentials stay server-side.</p>
-          <div class="settings-version-tag" id="settingsVersionInfo">FieldCast Web v1.1.0</div>
+          <div class="settings-version-tag" id="settingsVersionInfo">FieldCast Web v1.3.0</div>
         </div>
         <button class="icon-btn icon-only" id="closeSettingsBtn" aria-label="Close settings">✕</button>
       </div>
@@ -437,15 +441,59 @@
           <div class="conn-status" id="statusM3u"></div>
         </div>
 
+        <!-- Google TV Streamer (HDMI Capture Control) -->
+        <div class="config-section" id="googleTvSection">
+          <div class="config-section-head">
+            <h3>Google TV Streamer (HDMI Capture Control)</h3>
+            <button class="btn-ghost-sm test-conn-btn" data-test="googletv">Test ADB</button>
+          </div>
+          <p class="modal-sub">Control a Google TV Streamer feeding an HDMI capture channel (e.g. Channel 0 on Plex/Jellyfin) over LAN ADB. Enable <strong>Developer Options → USB/Network Debugging</strong> on the Streamer, then approve the one-time prompt on screen.</p>
+          <div class="form-grid-2">
+            <label class="field-label">
+              <span>Google TV Streamer IP (port 5555 default)</span>
+              <input type="text" id="cfgGoogleTvHost" placeholder="192.168.1.75 or 192.168.1.75:5555" />
+            </label>
+            <label class="field-label">
+              <span>HDMI Capture Channel (e.g. Channel 0 on Plex/Jellyfin)</span>
+              <select id="cfgGoogleTvCaptureChannel">
+                <option value="">None (control only)</option>
+              </select>
+            </label>
+          </div>
+          <div class="conn-status" id="statusGoogleTv"></div>
+
+          <details class="pair-details">
+            <summary>Optional: Android 11+/14 Wireless Debugging Pairing</summary>
+            <div class="pair-body">
+              <p class="modal-sub">Only needed if your Google TV uses Android Wireless Debugging (Settings → Developer Options → Wireless Debugging → Pair device with pairing code).</p>
+              <div class="form-grid-3">
+                <label class="field-label">
+                  <span>Pairing Port</span>
+                  <input type="text" id="cfgGoogleTvPairPort" placeholder="37123" />
+                </label>
+                <label class="field-label">
+                  <span>6-Digit Code</span>
+                  <input type="text" id="cfgGoogleTvPairCode" placeholder="123456" />
+                </label>
+                <div class="field-label" style="justify-content:flex-end;">
+                  <button type="button" class="btn-ghost-sm" id="pairGoogleTvBtn">Pair Streamer</button>
+                </div>
+              </div>
+              <div class="conn-status" id="pairGoogleTvStatus"></div>
+            </div>
+          </details>
+        </div>
+
         <!-- Broadcast Network -> Local Channel & Streaming App Mapping -->
         <div class="config-section" id="networkBindingsSection">
           <div class="config-section-head">
             <h3>Broadcast Network → Local Channel &amp; Streaming Apps</h3>
           </div>
-          <p class="modal-sub">Map NFL &amp; NCAA networks to a local tuner channel (HDHomeRun / Jellyfin / Plex) or launch a companion streaming app (YouTube TV, Prime Video, ESPN Watch, Peacock, Paramount+).</p>
+          <p class="modal-sub">Map NFL &amp; NCAA networks to a local tuner channel (HDHomeRun / Jellyfin / Plex), your Google TV Streamer HDMI capture channel, or launch a companion streaming app.</p>
           <label class="field-label">
             <span>Unmatched Network Streaming Fallback (when no local tuner channel matches)</span>
             <select id="cfgStreamingFallback">
+              <option value="gtv">Google TV Streamer + Capture Channel (launch app on Streamer &amp; tune Capture Ch)</option>
               <option value="smart">Smart Defaults (Prime → Prime Video, ESPN → ESPN Watch, Peacock → Peacock, Cable → YouTube TV)</option>
               <option value="yttv">Always launch YouTube TV (Prime Video still opens Amazon Prime)</option>
               <option value="network">Prefer individual Network Apps (ESPN Watch, FOX Sports, NBC Sports, Prime, Peacock)</option>

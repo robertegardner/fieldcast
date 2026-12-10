@@ -17,6 +17,7 @@ window.MediaController = (function () {
   let sourceMeta = {};
   let networkBindings = {};
   let streamingFallback = 'smart';
+  let googleTvMeta = { configured: false, adbAvailable: false, host: '', captureChannel: null, apps: [] };
   let currentGameBroadcasts = [];
   let currentChannel = null;
   let activeSessionId = null;
@@ -31,6 +32,18 @@ window.MediaController = (function () {
     'NBC', 'CBS', 'FOX', 'ABC', 'ESPN', 'ESPN2', 'ESPNU', 'ESPN+',
     'Prime Video', 'Peacock', 'Paramount+', 'FS1', 'NFL Network',
     'TNT', 'TBS', 'CBSSN', 'BTN', 'SECN', 'ACCN'
+  ];
+
+  const GOOGLE_TV_APPS = [
+    { id: 'yttv', name: 'YouTube TV' },
+    { id: 'prime', name: 'Prime Video' },
+    { id: 'espn', name: 'ESPN' },
+    { id: 'peacock', name: 'Peacock' },
+    { id: 'paramount', name: 'Paramount+' },
+    { id: 'foxsports', name: 'FOX Sports' },
+    { id: 'nbcsports', name: 'NBC Sports' },
+    { id: 'max', name: 'Max' },
+    { id: 'youtube', name: 'YouTube' }
   ];
 
   const STREAMING_PROVIDERS = {
@@ -111,6 +124,7 @@ window.MediaController = (function () {
     els.togglePipBtn = document.getElementById('togglePipBtn');
     els.stopMediaBtn = document.getElementById('stopMediaBtn');
     els.channelList = document.getElementById('channelList');
+    els.streamerRemotePane = document.getElementById('streamerRemotePane');
     els.directUrlPane = document.getElementById('directUrlPane');
     els.directInput = document.getElementById('directStreamInput');
     els.directAudioCheck = document.getElementById('directAudioCheckbox');
@@ -131,6 +145,12 @@ window.MediaController = (function () {
     els.cfgPlexToken = document.getElementById('cfgPlexToken');
     els.cfgHdhrUrl = document.getElementById('cfgHdhrUrl');
     els.cfgM3uUrl = document.getElementById('cfgM3uUrl');
+    els.googleTvSection = document.getElementById('googleTvSection');
+    els.cfgGoogleTvHost = document.getElementById('cfgGoogleTvHost');
+    els.cfgGoogleTvCaptureChannel = document.getElementById('cfgGoogleTvCaptureChannel');
+    els.cfgGoogleTvPairPort = document.getElementById('cfgGoogleTvPairPort');
+    els.cfgGoogleTvPairCode = document.getElementById('cfgGoogleTvPairCode');
+    els.pairGoogleTvStatus = document.getElementById('pairGoogleTvStatus');
     els.cfgStreamingFallback = document.getElementById('cfgStreamingFallback');
     els.networkBindingsSection = document.getElementById('networkBindingsSection');
     els.networkBindingsGrid = document.getElementById('networkBindingsGrid');
@@ -141,22 +161,24 @@ window.MediaController = (function () {
     loadChannels();
   }
 
+  function switchSourceTab(source) {
+    activeSourceTab = source;
+    document.querySelectorAll('.source-tab').forEach(b => b.classList.toggle('active', b.dataset.source === source));
+    renderChannelPicker();
+  }
+
   function bindEvents() {
     // Source tabs
     document.querySelectorAll('.source-tab').forEach(btn => {
       btn.addEventListener('click', () => {
-        activeSourceTab = btn.dataset.source;
-        document.querySelectorAll('.source-tab').forEach(b => b.classList.toggle('active', b === btn));
-        renderChannelPicker();
+        switchSourceTab(btn.dataset.source);
       });
     });
 
     // Empty state shortcuts
     document.getElementById('emptyConfigureBtn')?.addEventListener('click', openSettingsModal);
     document.getElementById('emptyDirectBtn')?.addEventListener('click', () => {
-      activeSourceTab = 'direct';
-      document.querySelectorAll('.source-tab').forEach(b => b.classList.toggle('active', b.dataset.source === 'direct'));
-      renderChannelPicker();
+      switchSourceTab('direct');
       els.directInput?.focus();
     });
 
@@ -207,6 +229,7 @@ window.MediaController = (function () {
     document.querySelectorAll('.test-conn-btn').forEach(btn => {
       btn.addEventListener('click', () => testConnection(btn.dataset.test));
     });
+    document.getElementById('pairGoogleTvBtn')?.addEventListener('click', pairGoogleTv);
 
     // RedZone pop media button
     document.getElementById('rzPopMediaBtn')?.addEventListener('click', () => {
@@ -669,15 +692,40 @@ window.MediaController = (function () {
     };
   }
 
+  function getGoogleTvApps() {
+    return (googleTvMeta.apps && googleTvMeta.apps.length) ? googleTvMeta.apps : GOOGLE_TV_APPS;
+  }
+
+  function makeGoogleTvTarget(appId, networkLabel = '') {
+    const apps = getGoogleTvApps();
+    const app = apps.find(a => a.id === appId) || { id: appId, name: appId };
+    const capNum = googleTvMeta.captureChannel?.number;
+    return {
+      id: app.id,
+      appId: app.id,
+      source: 'gtv',
+      name: app.name,
+      captureLabel: capNum !== undefined && capNum !== '' ? `Ch ${capNum}` : 'TV',
+      networkLabel: networkLabel || app.name,
+      isGoogleTv: true,
+      isExternal: false
+    };
+  }
+
   function resolveStreamingFallback(nets) {
     const mode = streamingFallback || 'smart';
     if (mode === 'off') return null;
 
+    const useGtv = mode === 'gtv' && googleTvMeta.configured;
+    const makeTarget = (appId, net) => useGtv
+      ? makeGoogleTvTarget(appId, net)
+      : makeStreamingTarget(appId, net);
+
     for (const net of nets) {
-      if (net === 'PRIME VIDEO') return makeStreamingTarget('prime', net);
-      if (net === 'PEACOCK') return makeStreamingTarget('peacock', net);
-      if (net === 'PARAMOUNT+') return makeStreamingTarget('paramount', net);
-      if (net === 'ESPN+') return makeStreamingTarget('espn', net);
+      if (net === 'PRIME VIDEO') return makeTarget('prime', net);
+      if (net === 'PEACOCK') return makeTarget('peacock', net);
+      if (net === 'PARAMOUNT+') return makeTarget('paramount', net);
+      if (net === 'ESPN+') return makeTarget('espn', net);
 
       if (mode === 'yttv') {
         return makeStreamingTarget('yttv', net);
@@ -691,12 +739,12 @@ window.MediaController = (function () {
         return makeStreamingTarget('yttv', net);
       }
 
-      // 'smart' defaults: ESPN family -> ESPN Watch, cable/broadcast -> YouTube TV
+      // 'smart' and 'gtv' defaults: ESPN family -> ESPN, cable/broadcast -> YouTube TV
       if (['ESPN', 'ESPN2', 'ESPNU', 'SECN', 'ACCN'].includes(net)) {
-        return makeStreamingTarget('espn', net);
+        return makeTarget('espn', net);
       }
       if (['NBC', 'CBS', 'FOX', 'ABC', 'FS1', 'FS2', 'TNT', 'TBS', 'TRUTV', 'NFL NETWORK', 'CBSSN', 'BTN', 'CW'].includes(net)) {
-        return makeStreamingTarget('yttv', net);
+        return makeTarget('yttv', net);
       }
     }
     return null;
@@ -725,12 +773,158 @@ window.MediaController = (function () {
     toastCb(`Opened ${target.name} in companion window — use +Graphics Delay slider to sync.`);
   }
 
+  function findConfiguredCaptureChannel() {
+    const cap = googleTvMeta.captureChannel;
+    if (!cap || !cap.channelId) return null;
+    const all = getAllChannels();
+    return all.find(ch => ch.source === cap.source && ch.id === cap.channelId)
+      || all.find(ch => ch.id === cap.channelId)
+      || (cap.number !== undefined && cap.number !== ''
+        ? all.find(ch => ch.source === cap.source && String(ch.number) === String(cap.number))
+        : null)
+      || null;
+  }
+
+  function tuneCaptureChannel(requestedMode = null) {
+    const ch = findConfiguredCaptureChannel();
+    if (!ch) {
+      openSettingsModal({ focusGoogleTv: true });
+      toastCb('Select your HDMI Capture Channel (e.g. Channel 0) in Google TV Streamer settings first.');
+      return false;
+    }
+    const alreadyPlaying = currentChannel && currentChannel.source === ch.source && currentChannel.id === ch.id;
+    if (!alreadyPlaying) {
+      tuneChannel(ch, requestedMode || (audioOnlyMode ? 'audio' : 'video'));
+    }
+    return true;
+  }
+
+  async function launchOnStreamer(appId, autoTuneCapture = true, requestedMode = null) {
+    if (!googleTvMeta.configured) {
+      openSettingsModal({ focusGoogleTv: true });
+      toastCb('Enter your Google TV Streamer IP address in Tuners & Lab first.');
+      return false;
+    }
+
+    const app = getGoogleTvApps().find(a => a.id === appId);
+    const appName = app ? app.name : appId;
+
+    // Immediately tune Capture Channel (e.g. Ch 0) so the user watches the app open live
+    if (autoTuneCapture && googleTvMeta.captureChannel?.channelId) {
+      const ch = findConfiguredCaptureChannel();
+      if (ch) {
+        const alreadyPlaying = currentChannel && currentChannel.source === ch.source && currentChannel.id === ch.id;
+        if (!alreadyPlaying) {
+          tuneChannel(ch, requestedMode || (audioOnlyMode ? 'audio' : 'video'));
+        }
+      }
+    }
+
+    toastCb(`Launching ${appName} on Google TV Streamer...`);
+    try {
+      const res = await fetch('/api/streamer/launch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ appId })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || `Launch failed (HTTP ${res.status})`);
+      }
+      toastCb(`Launched ${data.appName || appName} on Google TV Streamer`);
+      return true;
+    } catch (err) {
+      toastCb(`Streamer error: ${err.message}`);
+      return false;
+    }
+  }
+
+  async function sendStreamerKey(key, btnEl = null) {
+    if (!googleTvMeta.configured) {
+      openSettingsModal({ focusGoogleTv: true });
+      return;
+    }
+    if (btnEl) btnEl.classList.add('sending');
+    try {
+      const res = await fetch('/api/streamer/key', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || `Key '${key}' failed`);
+      }
+    } catch (err) {
+      toastCb(`Remote error: ${err.message}`);
+    } finally {
+      if (btnEl) setTimeout(() => btnEl.classList.remove('sending'), 130);
+    }
+  }
+
+  async function sendStreamerText() {
+    const input = document.getElementById('streamerTextInput');
+    const text = (input?.value || '').trim();
+    if (!text) return;
+    try {
+      const res = await fetch('/api/streamer/text', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Text input failed');
+      }
+      if (input) input.value = '';
+      toastCb(`Sent "${text}" to Google TV`);
+    } catch (err) {
+      toastCb(`Remote text error: ${err.message}`);
+    }
+  }
+
+  async function pairGoogleTv() {
+    const host = (els.cfgGoogleTvHost?.value || '').trim();
+    const pairPort = (els.cfgGoogleTvPairPort?.value || '').trim();
+    const code = (els.cfgGoogleTvPairCode?.value || '').trim();
+    const statusEl = els.pairGoogleTvStatus;
+    if (statusEl) {
+      statusEl.className = 'conn-status';
+      statusEl.textContent = 'Pairing with Google TV...';
+    }
+    try {
+      const res = await fetch('/api/streamer/pair', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ host, pairPort, code })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        if (statusEl) {
+          statusEl.className = 'conn-status ok';
+          statusEl.textContent = `✓ ${data.message || 'Paired successfully! Now click Test ADB.'}`;
+        }
+      } else if (statusEl) {
+        statusEl.className = 'conn-status err';
+        statusEl.textContent = `✕ ${data.error || 'Pairing failed'}`;
+      }
+    } catch (err) {
+      if (statusEl) {
+        statusEl.className = 'conn-status err';
+        statusEl.textContent = `✕ ${err.message}`;
+      }
+    }
+  }
+
   function findBoundChannel(netUpper, allChannels) {
     const entry = Object.entries(networkBindings || {}).find(
       ([k]) => canonicalNetworkName(k) === netUpper
     );
     if (!entry || !entry[1]) return null;
     const binding = entry[1];
+    if (binding.source === 'gtv') {
+      return makeGoogleTvTarget(binding.channelId, entry[0]);
+    }
     if (binding.source === 'stream') {
       return makeStreamingTarget(binding.channelId, entry[0]);
     }
@@ -760,11 +954,13 @@ window.MediaController = (function () {
       };
       networkBindings = data.networkBindings || {};
       streamingFallback = data.streamingFallback || 'smart';
+      googleTvMeta = data.googleTv || { configured: false, adbAvailable: false, host: '', captureChannel: null, apps: [] };
 
       // Auto-select first configured tab with channels if default Jellyfin is empty
-      if (!sourceMeta.jellyfin?.configured) {
+      if (activeSourceTab === 'jellyfin' && !sourceMeta.jellyfin?.configured) {
         if (sourceMeta.plex?.configured) activeSourceTab = 'plex';
         else if (sourceMeta.hdhomerun?.configured || sourceMeta.m3u?.configured) activeSourceTab = 'hdhomerun';
+        else if (googleTvMeta.configured) activeSourceTab = 'streamer';
         else activeSourceTab = 'direct';
         document.querySelectorAll('.source-tab').forEach(b => b.classList.toggle('active', b.dataset.source === activeSourceTab));
       }
@@ -786,7 +982,7 @@ window.MediaController = (function () {
     if (!nets.length) return null;
     const all = getAllChannels();
 
-    // 1. User-saved network bindings always win (local tuner OR streaming app)
+    // 1. User-saved network bindings always win (local tuner, Google TV Streamer, OR streaming app)
     for (const net of nets) {
       const bound = findBoundChannel(net, all);
       if (bound) return bound;
@@ -808,13 +1004,18 @@ window.MediaController = (function () {
       if (match) return match;
     }
 
-    // 4. Streaming service fallback (YouTube TV, Prime Video, ESPN Watch, Peacock, Paramount+)
+    // 4. Streaming service / Google TV Streamer fallback
     return resolveStreamingFallback(nets);
   }
 
   function tuneMatchingChannel(broadcasts, mode = null) {
     const match = findBestMatchForBroadcasts(broadcasts);
     if (match) {
+      if (match.isGoogleTv || match.source === 'gtv') {
+        switchSourceTab('streamer');
+        launchOnStreamer(match.appId || match.id, true, mode);
+        return true;
+      }
       if (match.isExternal || match.source === 'stream') {
         launchStreamingTarget(match);
         return true;
@@ -856,10 +1057,113 @@ window.MediaController = (function () {
     }
   }
 
+  function renderStreamerRemote() {
+    if (!els.streamerRemotePane) return;
+
+    if (!googleTvMeta.configured) {
+      els.streamerRemotePane.innerHTML = `
+        <div class="source-unconfigured">
+          <p><strong>Google TV Streamer Remote</strong> lets you control the streamer feeding your HDMI capture channel (e.g. Channel 0) right below the video player.</p>
+          <button class="btn-ghost-sm" id="inlineGtvCfgBtn">Configure Google TV Streamer</button>
+        </div>
+      `;
+      document.getElementById('inlineGtvCfgBtn')?.addEventListener('click', () => openSettingsModal({ focusGoogleTv: true }));
+      return;
+    }
+
+    const cap = googleTvMeta.captureChannel;
+    const capBtnText = cap?.channelId
+      ? `Watch ${cap.number !== undefined && cap.number !== '' ? `Ch ${cap.number}` : (cap.name || 'Capture')}`
+      : 'Set Capture Ch';
+    const apps = getGoogleTvApps();
+
+    els.streamerRemotePane.innerHTML = `
+      <div class="remote-top-bar">
+        <div class="remote-host-meta" title="ADB Target: ${escapeHtml(googleTvMeta.host)}">
+          <span class="remote-dot ${googleTvMeta.adbAvailable ? '' : 'warn'}"></span>
+          <span>${escapeHtml(googleTvMeta.host)}${googleTvMeta.adbAvailable ? '' : ' (no adb)'}</span>
+        </div>
+        <div class="remote-top-actions">
+          <button class="ch-btn" id="remoteWatchCaptureBtn" title="Tune HDMI capture channel in FieldCast player">${escapeHtml(capBtnText)}</button>
+          <button class="ch-btn" id="remoteSettingsBtn" title="Google TV Streamer settings">⚙</button>
+        </div>
+      </div>
+
+      <div class="remote-apps-row">
+        ${apps.map(a => `<button class="remote-app-pill" data-gtv-app="${escapeHtml(a.id)}" title="Launch ${escapeHtml(a.name)} on Google TV Streamer">${escapeHtml(a.name)}</button>`).join('')}
+      </div>
+
+      <div class="remote-controls-grid">
+        <div class="remote-side-col">
+          <button class="remote-btn" data-gtv-key="back" title="Back">← Back</button>
+          <button class="remote-btn" data-gtv-key="home" title="Home">⌂ Home</button>
+          <button class="remote-btn" data-gtv-key="guide" title="Live Guide">▤ Guide</button>
+        </div>
+
+        <div class="remote-dpad">
+          <span></span>
+          <button class="remote-btn dpad-dir" data-gtv-key="up" title="Up">▲</button>
+          <span></span>
+          <button class="remote-btn dpad-dir" data-gtv-key="left" title="Left">◀</button>
+          <button class="remote-btn dpad-dir dpad-ok" data-gtv-key="ok" title="Select / OK">OK</button>
+          <button class="remote-btn dpad-dir" data-gtv-key="right" title="Right">▶</button>
+          <span></span>
+          <button class="remote-btn dpad-dir" data-gtv-key="down" title="Down">▼</button>
+          <span></span>
+        </div>
+
+        <div class="remote-side-col">
+          <button class="remote-btn" data-gtv-key="vol_up" title="Volume Up">Vol +</button>
+          <button class="remote-btn" data-gtv-key="mute" title="Mute">Mute</button>
+          <button class="remote-btn" data-gtv-key="vol_down" title="Volume Down">Vol −</button>
+        </div>
+      </div>
+
+      <div class="remote-media-row">
+        <button class="remote-btn" data-gtv-key="rew" title="Rewind">⏪</button>
+        <button class="remote-btn" data-gtv-key="play_pause" title="Play / Pause">⏯</button>
+        <button class="remote-btn" data-gtv-key="ff" title="Fast Forward">⏩</button>
+        <button class="remote-btn" data-gtv-key="wake" title="Wake Streamer">Wake</button>
+        <button class="remote-btn" data-gtv-key="sleep" title="Sleep Streamer">Sleep</button>
+      </div>
+
+      <div class="remote-text-row">
+        <input type="text" id="streamerTextInput" placeholder="Type text / search on Google TV..." />
+        <button class="ch-btn" id="streamerSendTextBtn">Send</button>
+      </div>
+    `;
+
+    document.getElementById('remoteWatchCaptureBtn')?.addEventListener('click', () => tuneCaptureChannel());
+    document.getElementById('remoteSettingsBtn')?.addEventListener('click', () => openSettingsModal({ focusGoogleTv: true }));
+
+    els.streamerRemotePane.querySelectorAll('[data-gtv-app]').forEach(btn => {
+      btn.addEventListener('click', () => launchOnStreamer(btn.dataset.gtvApp, true));
+    });
+
+    els.streamerRemotePane.querySelectorAll('[data-gtv-key]').forEach(btn => {
+      btn.addEventListener('click', () => sendStreamerKey(btn.dataset.gtvKey, btn));
+    });
+
+    document.getElementById('streamerSendTextBtn')?.addEventListener('click', sendStreamerText);
+    document.getElementById('streamerTextInput')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        sendStreamerText();
+      }
+    });
+  }
+
   function renderChannelPicker() {
     const isDirect = activeSourceTab === 'direct';
-    els.channelList.classList.toggle('hidden', isDirect);
+    const isStreamer = activeSourceTab === 'streamer';
+    els.channelList.classList.toggle('hidden', isDirect || isStreamer);
     els.directUrlPane.classList.toggle('hidden', !isDirect);
+    els.streamerRemotePane?.classList.toggle('hidden', !isStreamer);
+
+    if (isStreamer) {
+      renderStreamerRemote();
+      return;
+    }
 
     if (isDirect) {
       renderPresetList();
@@ -1035,10 +1339,42 @@ window.MediaController = (function () {
     return 'Preset';
   }
 
+  function renderCaptureChannelSelect(savedCapture = null) {
+    if (!els.cfgGoogleTvCaptureChannel) return;
+    const all = getAllChannels();
+    const selectedKey = savedCapture && savedCapture.channelId
+      ? `${savedCapture.source}::${savedCapture.channelId}`
+      : '';
+
+    // Sort Channel 0 / HDMI / Capture / Streamer channels right to the top for convenience
+    const scoreCaptureLikelihood = (ch) => {
+      const num = String(ch.number || '').trim();
+      const name = String(ch.name || '').toLowerCase();
+      if (num === '0' || num === '0.0' || num === '0.1') return 0;
+      if (/(hdmi|capture|streamer|google\s*tv|chromecast|aux)/i.test(name)) return 1;
+      return 2;
+    };
+    const sorted = [...all].sort((a, b) => scoreCaptureLikelihood(a) - scoreCaptureLikelihood(b));
+
+    const opts = [`<option value="">None (remote control only)</option>`];
+    for (const ch of sorted) {
+      const val = `${ch.source}::${ch.id}`;
+      const label = `[${formatSourceShort(ch.source)}] ${ch.number ? `Ch ${ch.number} · ` : ''}${ch.name}`;
+      opts.push(`<option value="${escapeHtml(val)}" ${val === selectedKey ? 'selected' : ''}>${escapeHtml(label)}</option>`);
+    }
+    if (selectedKey && !sorted.some(ch => `${ch.source}::${ch.id}` === selectedKey)) {
+      const label = `[${formatSourceShort(savedCapture.source)}] ${savedCapture.number ? `Ch ${savedCapture.number} · ` : ''}${savedCapture.name || savedCapture.channelId}`;
+      opts.push(`<option value="${escapeHtml(selectedKey)}" selected>${escapeHtml(label)}</option>`);
+    }
+    els.cfgGoogleTvCaptureChannel.innerHTML = opts.join('');
+  }
+
   function renderNetworkBindingsForm(savedBindings = {}, focusNetwork = '') {
     if (!els.networkBindingsGrid) return;
     const all = getAllChannels();
     const providers = Object.values(STREAMING_PROVIDERS);
+    const gtvApps = getGoogleTvApps();
+    const showGtvGroup = Boolean(googleTvMeta.configured || (els.cfgGoogleTvHost && els.cfgGoogleTvHost.value.trim()));
     const focusCanon = canonicalNetworkName(focusNetwork);
 
     els.networkBindingsGrid.innerHTML = BINDABLE_NETWORKS.map(net => {
@@ -1049,6 +1385,15 @@ window.MediaController = (function () {
       const isFocused = focusCanon && focusCanon === netCanon;
 
       const options = [`<option value="">Auto-detect</option>`];
+
+      if (showGtvGroup || selectedKey.startsWith('gtv::')) {
+        options.push('<optgroup label="Google TV Streamer (HDMI Capture Ch)">');
+        for (const a of gtvApps) {
+          const val = `gtv::${a.id}`;
+          options.push(`<option value="${escapeHtml(val)}" ${val === selectedKey ? 'selected' : ''}>[Google TV] ${escapeHtml(a.name)}</option>`);
+        }
+        options.push('</optgroup>');
+      }
 
       // Streaming apps optgroup (always available, even before configuring local tuners)
       options.push('<optgroup label="Streaming Apps / Companion Pop-Out">');
@@ -1090,9 +1435,10 @@ window.MediaController = (function () {
     const focusNetwork = opts && typeof opts === 'object' && typeof opts.focusNetwork === 'string'
       ? opts.focusNetwork
       : '';
+    const focusGoogleTv = Boolean(opts && typeof opts === 'object' && opts.focusGoogleTv);
     els.settingsModal.classList.remove('hidden');
     els.saveFeedback.textContent = '';
-    ['statusJellyfin', 'statusPlex', 'statusHdhr', 'statusM3u'].forEach(id => {
+    ['statusJellyfin', 'statusPlex', 'statusHdhr', 'statusM3u', 'statusGoogleTv', 'pairGoogleTvStatus'].forEach(id => {
       const el = document.getElementById(id);
       if (el) { el.textContent = ''; el.className = 'conn-status'; }
     });
@@ -1107,13 +1453,23 @@ window.MediaController = (function () {
       els.cfgPlexToken.value = cfg.plex?.token || '';
       els.cfgHdhrUrl.value = cfg.hdhomerun?.url || '';
       els.cfgM3uUrl.value = cfg.m3u?.url || '';
+      if (els.cfgGoogleTvHost) els.cfgGoogleTvHost.value = cfg.googleTv?.host || '';
+      renderCaptureChannelSelect(cfg.googleTv?.captureChannel || googleTvMeta.captureChannel || null);
       networkBindings = cfg.networkBindings || networkBindings || {};
       streamingFallback = cfg.streamingFallback || streamingFallback || 'smart';
       if (els.cfgStreamingFallback) els.cfgStreamingFallback.value = streamingFallback;
       renderNetworkBindingsForm(networkBindings, focusNetwork);
     } catch {
+      renderCaptureChannelSelect(googleTvMeta.captureChannel || null);
       if (els.cfgStreamingFallback) els.cfgStreamingFallback.value = streamingFallback;
       renderNetworkBindingsForm(networkBindings, focusNetwork);
+    }
+
+    if (focusGoogleTv && els.googleTvSection) {
+      setTimeout(() => {
+        els.googleTvSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        els.cfgGoogleTvHost?.focus();
+      }, 60);
     }
   }
 
@@ -1122,9 +1478,10 @@ window.MediaController = (function () {
   }
 
   function collectSettingsForm() {
+    const all = getAllChannels();
     const bindingsPayload = {};
     if (els.networkBindingsGrid) {
-      const all = getAllChannels();
+      const gtvApps = getGoogleTvApps();
       els.networkBindingsGrid.querySelectorAll('select[data-network]').forEach(sel => {
         const net = sel.dataset.network;
         const val = sel.value;
@@ -1135,6 +1492,11 @@ window.MediaController = (function () {
         const sep = val.indexOf('::');
         const src = val.slice(0, sep);
         const chId = val.slice(sep + 2);
+        if (src === 'gtv') {
+          const a = gtvApps.find(x => x.id === chId);
+          bindingsPayload[net] = { source: 'gtv', channelId: chId, number: '', name: a ? a.name : chId };
+          return;
+        }
         if (src === 'stream') {
           const p = STREAMING_PROVIDERS[chId];
           bindingsPayload[net] = { source: 'stream', channelId: chId, number: '', name: p ? p.name : chId };
@@ -1145,6 +1507,18 @@ window.MediaController = (function () {
           ? { source: ch.source, channelId: ch.id, number: ch.number || '', name: ch.name }
           : { source: src, channelId: chId, number: '', name: '' };
       });
+    }
+
+    let captureChannel = null;
+    if (els.cfgGoogleTvCaptureChannel && els.cfgGoogleTvCaptureChannel.value) {
+      const raw = els.cfgGoogleTvCaptureChannel.value;
+      const sep = raw.indexOf('::');
+      const src = raw.slice(0, sep);
+      const chId = raw.slice(sep + 2);
+      const ch = all.find(c => c.source === src && c.id === chId);
+      captureChannel = ch
+        ? { source: ch.source, channelId: ch.id, number: ch.number || '', name: ch.name }
+        : { source: src, channelId: chId, number: '', name: '' };
     }
 
     return {
@@ -1163,6 +1537,10 @@ window.MediaController = (function () {
       m3u: {
         url: els.cfgM3uUrl.value.trim()
       },
+      googleTv: {
+        host: els.cfgGoogleTvHost ? els.cfgGoogleTvHost.value.trim() : (googleTvMeta.host || ''),
+        captureChannel
+      },
       streamingFallback: els.cfgStreamingFallback ? els.cfgStreamingFallback.value : streamingFallback,
       ...(Object.keys(bindingsPayload).length ? { networkBindings: bindingsPayload } : {})
     };
@@ -1174,19 +1552,21 @@ window.MediaController = (function () {
       jellyfin: 'statusJellyfin',
       plex: 'statusPlex',
       hdhomerun: 'statusHdhr',
-      m3u: 'statusM3u'
+      m3u: 'statusM3u',
+      googletv: 'statusGoogleTv'
     };
+    const configKey = source === 'googletv' ? 'googleTv' : source;
     const statusEl = document.getElementById(statusMap[source]);
     if (statusEl) {
       statusEl.className = 'conn-status';
-      statusEl.textContent = 'Testing connection...';
+      statusEl.textContent = source === 'googletv' ? 'Connecting via ADB...' : 'Testing connection...';
     }
 
     try {
       const res = await fetch('/api/media/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source, config: form[source] })
+        body: JSON.stringify({ source, config: form[configKey] })
       });
       const data = await res.json();
       if (data.ok) {
@@ -1195,6 +1575,9 @@ window.MediaController = (function () {
         else if (source === 'plex') statusEl.textContent = `✓ Connected to ${data.serverName} (${data.dvrCount} DVR tuner${data.dvrCount === 1 ? '' : 's'})`;
         else if (source === 'hdhomerun') statusEl.textContent = `✓ Found ${data.friendlyName} (${data.tunerCount} tuners)`;
         else if (source === 'm3u') statusEl.textContent = `✓ Loaded M3U playlist (${data.channelCount} streams)`;
+        else if (source === 'googletv') {
+          statusEl.textContent = `✓ Connected to ${data.model || 'Google TV'} (${data.target})${data.currentApp ? ` · Active: ${data.currentApp}` : ''}`;
+        }
       } else {
         statusEl.className = 'conn-status err';
         statusEl.textContent = `✕ ${data.error || 'Connection failed'}`;
@@ -1220,7 +1603,7 @@ window.MediaController = (function () {
       els.saveFeedback.textContent = 'Saved! Refreshing channels...';
       await loadChannels();
       setTimeout(closeSettingsModal, 450);
-      toastCb('Tuner settings saved and channel lineup refreshed.');
+      toastCb('Tuner & streamer settings saved.');
     } catch (err) {
       els.saveFeedback.textContent = `Error: ${err.message}`;
     }
@@ -1248,6 +1631,8 @@ window.MediaController = (function () {
     updateGameBroadcasts,
     findBestMatchForBroadcasts,
     tuneMatchingChannel,
+    launchOnStreamer,
+    tuneCaptureChannel,
     setPipMode,
     toggleMute,
     openSettingsModal

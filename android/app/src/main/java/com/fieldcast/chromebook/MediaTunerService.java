@@ -51,6 +51,7 @@ public class MediaTunerService {
         cfg.put("presets", new JSONArray());
         cfg.put("networkBindings", new JSONObject());
         cfg.put("streamingFallback", "smart");
+        cfg.put("googleTv", new JSONObject().put("host", "").put("captureChannel", JSONObject.NULL));
         return cfg;
     }
 
@@ -69,6 +70,7 @@ public class MediaTunerService {
             if (saved.has("presets")) base.put("presets", saved.getJSONArray("presets"));
             if (saved.has("networkBindings")) base.put("networkBindings", saved.getJSONObject("networkBindings"));
             if (saved.has("streamingFallback")) base.put("streamingFallback", saved.optString("streamingFallback", "smart"));
+            if (saved.has("googleTv")) base.put("googleTv", saved.getJSONObject("googleTv"));
         } catch (Exception ignored) {}
         return base;
     }
@@ -122,9 +124,19 @@ public class MediaTunerService {
         }
         if (partial.has("streamingFallback")) {
             String fb = partial.optString("streamingFallback", "smart");
-            if ("smart".equals(fb) || "yttv".equals(fb) || "network".equals(fb) || "off".equals(fb)) {
+            if ("smart".equals(fb) || "yttv".equals(fb) || "network".equals(fb) || "gtv".equals(fb) || "off".equals(fb)) {
                 cur.put("streamingFallback", fb);
             }
+        }
+        if (partial.has("googleTv") && partial.optJSONObject("googleTv") != null) {
+            JSONObject gIn = partial.getJSONObject("googleTv");
+            JSONObject gCur = cur.optJSONObject("googleTv");
+            if (gCur == null) gCur = new JSONObject();
+            gCur.put("host", gIn.optString("host", gCur.optString("host", "")).trim());
+            if (gIn.has("captureChannel")) {
+                gCur.put("captureChannel", gIn.isNull("captureChannel") ? JSONObject.NULL : gIn.optJSONObject("captureChannel"));
+            }
+            cur.put("googleTv", gCur);
         }
         try (FileOutputStream fos = new FileOutputStream(configFile)) {
             fos.write(cur.toString(2).getBytes(StandardCharsets.UTF_8));
@@ -151,6 +163,7 @@ public class MediaTunerService {
         out.put("presets", cfg.getJSONArray("presets"));
         out.put("networkBindings", cfg.getJSONObject("networkBindings"));
         out.put("streamingFallback", cfg.optString("streamingFallback", "smart"));
+        out.put("googleTv", cfg.optJSONObject("googleTv") != null ? cfg.getJSONObject("googleTv") : new JSONObject().put("host", "").put("captureChannel", JSONObject.NULL));
         return out;
     }
 
@@ -289,6 +302,12 @@ public class MediaTunerService {
                 JSONArray chs = parseM3u(httpGet(url, null));
                 return new JSONObject().put("ok", true).put("channelCount", chs.length());
             }
+            if ("googletv".equals(source)) {
+                return new JSONObject().put("ok", false).put(
+                    "error",
+                    "ADB Streamer control runs on your FieldCast Docker LAN server. Set Remote FieldCast Lab URL at the top of Settings to control your Google TV Streamer from Chromebook."
+                );
+            }
             return new JSONObject().put("ok", false).put("error", "Unknown source");
         } catch (Exception e) {
             return new JSONObject().put("ok", false).put("error", e.getMessage());
@@ -357,10 +376,20 @@ public class MediaTunerService {
         }
         sources.put("presets", new JSONObject().put("configured", presetsOut.length() > 0).put("channels", presetsOut).put("error", JSONObject.NULL));
 
+        JSONObject gtvCfg = cfg.optJSONObject("googleTv");
+        String gtvHost = gtvCfg != null ? gtvCfg.optString("host", "") : "";
+        JSONObject gtvOut = new JSONObject()
+            .put("configured", !gtvHost.isEmpty())
+            .put("adbAvailable", false)
+            .put("host", gtvHost)
+            .put("captureChannel", (gtvCfg != null && gtvCfg.has("captureChannel")) ? gtvCfg.opt("captureChannel") : JSONObject.NULL)
+            .put("apps", new JSONArray());
+
         return new JSONObject()
             .put("sources", sources)
             .put("networkBindings", cfg.getJSONObject("networkBindings"))
-            .put("streamingFallback", cfg.optString("streamingFallback", "smart"));
+            .put("streamingFallback", cfg.optString("streamingFallback", "smart"))
+            .put("googleTv", gtvOut);
     }
 
     private JSONArray listJellyfinChannels(JSONObject cfg) throws Exception {
