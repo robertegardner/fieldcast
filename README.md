@@ -31,9 +31,11 @@
 
 ```bash
 ./deploy-lab.sh
+# Or enable host-network mode for automatic Android TV 14 Wireless Debugging mDNS discovery:
+./deploy-lab.sh --host-network
 ```
 
-If port `3000` is already in use on your server, `./deploy-lab.sh` automatically finds the next available port (e.g. `3001`), saves `HOST_PORT` in `.env`, and prints the exact Web UI and Chromebook APK URLs.
+If port `3000` is already in use on your server, `./deploy-lab.sh` automatically finds the next available port (e.g. `3001`), saves `HOST_PORT` (and `HOST_NETWORK=true` when `--host-network` is used) in `.env`, and prints the exact Web UI and Chromebook APK URLs.
 
 ### Option 2: Manual Docker Compose
 
@@ -41,6 +43,7 @@ If port `3000` is already in use on your server, `./deploy-lab.sh` automatically
 cp .env.example .env
 # Optional: set HOST_PORT in .env if 3000 is taken (default: 3000)
 docker compose up -d --build
+# Or for LAN mDNS auto-discovery: docker compose -f docker-compose.host.yml up -d --build
 ```
 
 Open `http://<your-lab-ip>:<port>` (default `3000`).
@@ -61,7 +64,7 @@ Click **Tuners & Lab** in the top-right header (saved to `data/config.json`, tok
 - **Jellyfin**: Enter your server URL (e.g. `http://192.168.1.10:8096`) and generate an API key in Jellyfin under **Dashboard → API Keys**.
 - **Plex**: Enter your server URL (e.g. `http://192.168.1.10:32400`) and your `X-Plex-Token` (in Plex Web, open any item → *Get Info → View XML* and copy the `X-Plex-Token` query param).
 - **HDHomeRun**: Enter your tuner's LAN URL (e.g. `http://192.168.1.50`).
-- **Google TV Streamer (HDMI Capture Control)**: Enter your Google TV Streamer's LAN IP (e.g. `192.168.1.75`) and select your HDMI Capture Channel (e.g. Channel 0 on Plex/Jellyfin). Enable **Settings → System → About → tap Android TV OS build 7× → Developer Options → USB/Network Debugging** on the Streamer, click **Test ADB**, and approve the one-time *"Always allow from this computer"* prompt on Channel 0. ADB keys are persisted in `data/adb-home/.android` across container rebuilds.
+- **Google TV Streamer (HDMI Capture Control)**: On Android TV 14+, enable **Developer Options → Wireless debugging**, pair once using the **Pair Device** fields, and run `./deploy-lab.sh --host-network` so FieldCast can **auto-discover** and **auto-heal** dynamic Wireless Debugging `IP:Port` changes across Streamer reboots via LAN mDNS (or click **Enable :5555** to also open classic port `5555` until reboot). Select your HDMI Capture Channel (e.g. Channel 0 on Plex/Jellyfin). ADB keys are persisted in `data/adb-home/.android` across container rebuilds.
 
 ## Reverse Proxy with Nginx Proxy Manager (NPM)
 
@@ -87,19 +90,19 @@ FieldCast is reverse-proxy ready (`trust proxy` enabled, all stream/HLS/audio ro
 
 ## Chromebook Android App (APK)
 
-A signed, standalone ChromeOS-optimized Android APK is built at `dist/fieldcast-chromebook-v1.5.0.apk` (also downloadable from `https://fieldcast.<yourdomain>/downloads/fieldcast-chromebook.apk`).
+A signed, standalone ChromeOS-optimized Android APK is built at `dist/fieldcast-chromebook-v1.5.1.apk` (also downloadable from `https://fieldcast.<yourdomain>/downloads/fieldcast-chromebook.apk`).
 
 It runs **100% standalone** on your Chromebook using an embedded local ESPN (NFL, MLB, NCAAM, NCAAW, NBA) + Jellyfin/Plex/HDHomeRun/M3U proxy server — or open **Tuners & Lab → Chromebook App Engine** to point it at your FieldCast NPM/LAN URL (recommended for shared favorites, Google TV Streamer ADB control, and FFmpeg HDHomeRun transcoding). If you already saved favorites while in Standalone mode, click **★ Push Standalone Favorites → Server** right after switching to your remote URL!
 
 ### Installing on a Chromebook (ADB Sideload)
 
 1. On your Chromebook, open **Settings → Advanced → Developers → Linux development environment** and enable **Develop Android apps → Enable ADB debugging** (requires one reboot).
-2. Copy `dist/fieldcast-chromebook-v1.5.0.apk` into your Chromebook's **Linux files** folder.
+2. Copy `dist/fieldcast-chromebook-v1.5.1.apk` into your Chromebook's **Linux files** folder.
 3. Open the Chromebook **Terminal** app and run:
    ```bash
    sudo apt update && sudo apt install -y adb
    adb connect arc
-   adb -s emulator-5554 install -r fieldcast-chromebook-v1.5.0.apk
+   adb -s emulator-5554 install -r fieldcast-chromebook-v1.5.1.apk
    ```
    *(If `adb devices` shows a different target ID such as `100.115.92.2:5555`, pass that ID to `-s`.)*
 4. Launch **FieldCast** right from your Chromebook app launcher!

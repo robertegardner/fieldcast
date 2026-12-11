@@ -98,12 +98,16 @@ function ensureAdbHome() {
   } catch {}
 }
 
+const resolvedTargets = new Map(); // hostIp -> lastWorking "ip:port"
+let mdnsServerStarted = false;
+
 function adbEnv() {
   ensureAdbHome();
   return {
     ...process.env,
     HOME: ADB_HOME,
-    ANDROID_SDK_HOME: ADB_HOME
+    ANDROID_SDK_HOME: ADB_HOME,
+    ADB_MDNS_OPENSCREEN: '1'
   };
 }
 
@@ -116,6 +120,14 @@ function hasAdb() {
     adbAvailable = false;
   }
   return adbAvailable;
+}
+
+function extractHostIp(rawHost) {
+  return String(rawHost || '')
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/.*$/, '')
+    .replace(/:\d+$/, '');
 }
 
 function normalizeTarget(rawHost) {
@@ -148,40 +160,196 @@ function runAdb(args, timeoutMs = ADB_TIMEOUT_MS) {
   });
 }
 
-async function ensureConnected(rawHost) {
-  const target = normalizeTarget(rawHost);
-  if (!target) {
-    throw new Error('Google TV Streamer IP address is required (e.g. 192.168.1.75).');
-  }
-
-  // Check if already connected
+async function ensureAdbServerRunning(waitIfColdMs = 1400) {
+  if (!hasAdb()) return false;
   try {
-    const { stdout } = await runAdb(['-s', target, 'get-state'], 4000);
-    if (stdout === 'device') return target;
+    const { stdout, stderr } = await runAdb(['start-server'], 6000);
+    const justStarted = !mdnsServerStarted || /daemon started/i.test(`${stdout}\n${stderr}`);
+    mdnsServerStarted = true;
+    if (justStarted && waitIfColdMs > 0) {
+      await new Promise(r => setTimeout(r, waitIfColdMs));
+    }
+    return true;
   } catch {
-    // Need to connect
+    return false;
+  }
+}
+
+function warmupMdns() {
+  if (!hasAdb()) return;
+  ensureAdbServerRunning(0).catch(() => {});
+}
+
+function parseMdnsOutput(stdout) {
+  const devices = [];
+  const seen = new Set();
+  for (const rawLine of String(stdout || '').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || /^List of/i.test(line)) continue;
+    // Standard adb mdns services output:
+    // adb-XXXX-YYYY\t_adb-tls-connect._tcp\t192.168.1.75:38421
+    const m = line.match(/^(\S+)\s+(_adb[^\s]*)\s+([^\s:]+):(\d+)$/);
+    if (!m) continue;
+    const [, name, serviceType, ip, port] = m;
+    const target = `${ip}:${port}`;
+    const key = `${serviceType}|${target}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    let kind = 'legacy';
+    if (serviceType.includes('tls-connect')) kind = 'connect';
+    else if (serviceType.includes('tls-pairing')) kind = 'pairing';
+    devices.push({ name, serviceType, kind, ip, port: Number(port), target });
+  }
+  return devices;
+}
+
+async function discoverMdnsServices(waitIfColdMs = 1500) {
+  if (!hasAdb()) {
+    return {
+      ok: false,
+      error: 'adb is not installed on this server.',
+      devices: [],
+      connectTargets: [],
+      pairingTargets: []
+    };
+  }
+  await ensureAdbServerRunning(waitIfColdMs);
+  let devices = [];
+  try {
+    const { stdout } = await runAdb(['mdns', 'services'], 5000);
+    devices = parseMdnsOutput(stdout);
+    // If empty on very first probe, give Openscreen one extra beat to receive multicast replies
+    if (!devices.length && waitIfColdMs > 0) {
+      await new Promise(r => setTimeout(r, 900));
+      const second = await runAdb(['mdns', 'services'], 5000);
+      devices = parseMdnsOutput(second.stdout);
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err.message,
+      devices: [],
+      connectTargets: [],
+      pairingTargets: []
+    };
   }
 
-  const { stdout: connOut } = await runAdb(['connect', target], 8000);
+  const connectTargets = devices.filter(d => d.kind === 'connect' || d.kind === 'legacy');
+  const pairingTargets = devices.filter(d => d.kind === 'pairing');
+
+  return {
+    ok: true,
+    devices,
+    connectTargets,
+    pairingTargets
+  };
+}
+
+async function findLiveTargetForHost(hostIp) {
+  if (!hostIp) return '';
+
+  // 1. Check already-attached ADB devices on this IP (instant)
+  try {
+    const { stdout } = await runAdb(['devices'], 4000);
+    for (const line of stdout.split(/\r?\n/)) {
+      const m = line.trim().match(/^([^\s:]+:\d+)\s+device$/);
+      if (m && extractHostIp(m[1]) === hostIp) {
+        return m[1];
+      }
+    }
+  } catch {}
+
+  // 2. Query mDNS (_adb-tls-connect._tcp / _adb._tcp)
+  const mdns = await discoverMdnsServices(1200);
+  if (mdns.ok && mdns.connectTargets.length) {
+    const match = mdns.connectTargets.find(d => d.ip === hostIp)
+      || (mdns.connectTargets.length === 1 && !/^\d+\.\d+\.\d+\.\d+$/.test(hostIp) ? mdns.connectTargets[0] : null);
+    if (match) return match.target;
+  }
+
+  return '';
+}
+
+async function tryConnectTarget(target) {
+  try {
+    const { stdout } = await runAdb(['-s', target, 'get-state'], 3500);
+    if (stdout === 'device') return { ok: true, target };
+  } catch {
+    // Not connected yet
+  }
+
+  const { stdout: connOut } = await runAdb(['connect', target], 6500);
   if (/cannot connect|failed to connect|unable to connect|refused/i.test(connOut)) {
-    throw new Error(`Could not connect to ${target}. Enable Developer Options → USB/Network Debugging on Google TV. (${connOut})`);
+    return { ok: false, refused: true, reason: connOut };
   }
 
   try {
     const { stdout: state } = await runAdb(['-s', target, 'get-state'], 4000);
-    if (state === 'device') return target;
+    if (state === 'device') return { ok: true, target };
   } catch (err) {
     if (/unauthorized/i.test(err.message)) {
-      throw new Error(`Connected to ${target}, awaiting authorization — open Channel 0 (or TV screen), check "Always allow from this computer", press OK, then try again.`);
+      return { ok: false, unauthorized: true, reason: err.message };
     }
-    throw err;
+    return { ok: false, reason: err.message };
+  }
+  return { ok: true, target };
+}
+
+async function ensureConnected(rawHost, opts = {}) {
+  const configuredTarget = normalizeTarget(rawHost);
+  if (!configuredTarget) {
+    throw new Error('Google TV Streamer IP address is required (e.g. 192.168.1.75 or 192.168.1.75:38421).');
+  }
+  const hostIp = extractHostIp(configuredTarget);
+  const cachedTarget = resolvedTargets.get(hostIp);
+
+  // Build ordered unique candidate list: cached working port first, then configured target
+  const candidates = [];
+  if (cachedTarget) candidates.push(cachedTarget);
+  if (!candidates.includes(configuredTarget)) candidates.push(configuredTarget);
+
+  let lastErr = '';
+  for (const cand of candidates) {
+    const res = await tryConnectTarget(cand);
+    if (res.ok) {
+      resolvedTargets.set(hostIp, cand);
+      if (cand !== configuredTarget && typeof opts.onTargetResolved === 'function') {
+        try { opts.onTargetResolved(cand); } catch {}
+      }
+      return cand;
+    }
+    if (res.unauthorized) {
+      throw new Error(`Connected to ${cand}, awaiting authorization — open Channel 0 (or TV screen), check "Always allow from this computer", press OK, then try again.`);
+    }
+    lastErr = res.reason || lastErr;
   }
 
-  return target;
+  // Self-heal via ADB mDNS auto-discovery (handles Android 14 Wireless Debugging port changes after reboot!)
+  const discovered = await findLiveTargetForHost(hostIp);
+  if (discovered && !candidates.includes(discovered)) {
+    const res = await tryConnectTarget(discovered);
+    if (res.ok) {
+      resolvedTargets.set(hostIp, discovered);
+      if (typeof opts.onTargetResolved === 'function') {
+        try { opts.onTargetResolved(discovered); } catch {}
+      }
+      return discovered;
+    }
+    if (res.unauthorized) {
+      throw new Error(`Auto-discovered ${discovered}, awaiting authorization — approve "Always allow from this computer" on Channel 0, then try again.`);
+    }
+    lastErr = res.reason || lastErr;
+  }
+
+  throw new Error(
+    `Could not connect to ${configuredTarget} and mDNS auto-discovery found no active port for ${hostIp}. ` +
+    `Enter the current IP:Port from Wireless debugging (or set HOST_NETWORK=true in .env so Docker can receive LAN mDNS broadcasts).` +
+    (lastErr ? ` (${lastErr})` : '')
+  );
 }
 
 async function pairDevice(rawHost, pairPort, pairCode) {
-  const hostOnly = String(rawHost || '').trim().replace(/^https?:\/\//i, '').replace(/:.*$/, '');
+  const hostOnly = extractHostIp(rawHost);
   const port = String(pairPort || '').trim();
   const code = String(pairCode || '').trim();
   if (!hostOnly || !/^\d{1,5}$/.test(port) || !/^\d{4,8}$/.test(code)) {
@@ -190,12 +358,31 @@ async function pairDevice(rawHost, pairPort, pairCode) {
   try {
     const { stdout } = await runAdb(['pair', `${hostOnly}:${port}`, code], 12000);
     if (/successfully paired/i.test(stdout)) {
-      return { ok: true, message: stdout };
+      // Immediately attempt mDNS lookup so the UI can auto-fill the live Wireless Debugging connect port
+      const discoveredTarget = await findLiveTargetForHost(hostOnly).catch(() => '');
+      return { ok: true, message: stdout, discoveredTarget };
     }
     return { ok: false, error: stdout || 'Pairing failed.' };
   } catch (err) {
     return { ok: false, error: err.message };
   }
+}
+
+async function enableTcpip5555(rawHost, opts = {}) {
+  const target = await ensureConnected(rawHost, opts);
+  const hostIp = extractHostIp(target);
+  const target5555 = `${hostIp}:5555`;
+  await runAdb(['-s', target, 'tcpip', '5555'], 6000);
+  await new Promise(r => setTimeout(r, 1200));
+  const res = await tryConnectTarget(target5555);
+  if (!res.ok) {
+    throw new Error(`Switched adbd to port 5555, but reconnect failed (${res.reason || 'refused'}).`);
+  }
+  resolvedTargets.set(hostIp, target5555);
+  if (typeof opts.onTargetResolved === 'function') {
+    try { opts.onTargetResolved(target5555); } catch {}
+  }
+  return { ok: true, target: target5555 };
 }
 
 async function getDeviceInfo(target) {
@@ -213,19 +400,20 @@ async function getDeviceInfo(target) {
   return { model, currentApp };
 }
 
-async function testConnection(rawHost) {
+async function testConnection(rawHost, opts = {}) {
   if (!rawHost) {
-    return { ok: false, error: 'Enter your Google TV Streamer IP address (e.g. 192.168.1.75).' };
+    return { ok: false, error: 'Enter your Google TV Streamer IP:Port (or click Discover).' };
   }
   if (!hasAdb()) {
     return { ok: false, error: 'adb is not installed on this server. Rebuild the Docker image or run: sudo apt install adb' };
   }
   try {
-    const target = await ensureConnected(rawHost);
+    const target = await ensureConnected(rawHost, opts);
     const info = await getDeviceInfo(target);
     return {
       ok: true,
       target,
+      autoDiscovered: target !== normalizeTarget(rawHost),
       model: info.model,
       currentApp: info.currentApp
     };
@@ -234,21 +422,21 @@ async function testConnection(rawHost) {
   }
 }
 
-async function sendKey(rawHost, keyName) {
+async function sendKey(rawHost, keyName, opts = {}) {
   const keycode = KEYCODE_MAP[String(keyName || '').toLowerCase()];
   if (!keycode) {
     throw new Error(`Unsupported remote key '${keyName}'.`);
   }
-  const target = await ensureConnected(rawHost);
+  const target = await ensureConnected(rawHost, opts);
   await runAdb(['-s', target, 'shell', 'input', 'keyevent', keycode], 5000);
   return { ok: true, target, key: keyName, keycode };
 }
 
-async function sendText(rawHost, rawText) {
+async function sendText(rawHost, rawText, opts = {}) {
   const text = String(rawText || '').trim();
   if (!text) throw new Error('Text is required.');
   if (text.length > 120) throw new Error('Text is too long (max 120 chars).');
-  const target = await ensureConnected(rawHost);
+  const target = await ensureConnected(rawHost, opts);
   // ADB input text requires spaces encoded as %s and shell metacharacters stripped/escaped
   const sanitized = text.replace(/["'`$\\;|&<>()]/g, '').replace(/\s+/g, '%s');
   await runAdb(['-s', target, 'shell', 'input', 'text', sanitized], 6000);
@@ -282,8 +470,8 @@ function inferAppIdFromUrl(urlStr) {
   return '';
 }
 
-async function launchApp(rawHost, appId, customUrl = '') {
-  const target = await ensureConnected(rawHost);
+async function launchApp(rawHost, appId, customUrl = '', opts = {}) {
+  const target = await ensureConnected(rawHost, opts);
 
   // Wake device first so HDMI capture gets a live signal immediately
   try {
@@ -360,8 +548,13 @@ function listSupportedApps() {
 module.exports = {
   hasAdb,
   normalizeTarget,
+  extractHostIp,
+  warmupMdns,
+  discoverMdnsServices,
+  parseMdnsOutput,
   testConnection,
   pairDevice,
+  enableTcpip5555,
   sendKey,
   sendText,
   launchApp,

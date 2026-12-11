@@ -31,7 +31,7 @@ if (fs.existsSync(envPath)) {
 }
 
 const pkg = require('../package.json');
-const APP_VERSION = pkg.version || '1.5.0';
+const APP_VERSION = pkg.version || '1.5.1';
 
 const app = express();
 app.set('trust proxy', true);
@@ -174,7 +174,7 @@ app.post('/api/media/test', async (req, res) => {
     }
     if (source === 'googletv') {
       const host = override?.host ?? saved.googleTv?.host ?? '';
-      return res.json(await googleTv.testConnection(host));
+      return res.json(await googleTv.testConnection(host, { onTargetResolved: persistResolvedHost }));
     }
     return res.status(400).json({ ok: false, error: `Unknown source '${source}'` });
   } catch (err) {
@@ -354,18 +354,37 @@ app.post('/api/media/stop', (req, res) => {
 // GOOGLE TV STREAMER ADB REMOTE API
 // ========================
 
+function persistResolvedHost(newTarget) {
+  if (!newTarget) return;
+  try {
+    const cur = loadConfig();
+    if (cur.googleTv?.host && cur.googleTv.host !== newTarget) {
+      saveConfig({ googleTv: { host: newTarget } });
+      console.log(`[GoogleTV] Auto-discovered new Wireless Debugging port: ${newTarget}`);
+    }
+  } catch {}
+}
+
+app.get('/api/streamer/discover', async (req, res) => {
+  const result = await googleTv.discoverMdnsServices(1500);
+  res.json({
+    ...result,
+    adbAvailable: googleTv.hasAdb()
+  });
+});
+
 app.get('/api/streamer/status', async (req, res) => {
   const cfg = loadConfig();
   const host = cfg.googleTv?.host || '';
   if (!host) {
     return res.json({ ok: true, configured: false, adbAvailable: googleTv.hasAdb(), host: '' });
   }
-  const test = await googleTv.testConnection(host);
+  const test = await googleTv.testConnection(host, { onTargetResolved: persistResolvedHost });
   res.json({
     ...test,
     configured: true,
     adbAvailable: googleTv.hasAdb(),
-    host,
+    host: test.target || host,
     captureChannel: cfg.googleTv?.captureChannel || null
   });
 });
@@ -377,12 +396,24 @@ app.post('/api/streamer/pair', async (req, res) => {
   res.status(result.ok ? 200 : 400).json(result);
 });
 
+app.post('/api/streamer/tcpip5555', async (req, res) => {
+  const cfg = loadConfig();
+  const host = req.body?.host || cfg.googleTv?.host || '';
+  if (!host) return res.status(400).json({ ok: false, error: 'Google TV Streamer IP:Port is required.' });
+  try {
+    const result = await googleTv.enableTcpip5555(host, { onTargetResolved: persistResolvedHost });
+    res.json(result);
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err.message });
+  }
+});
+
 app.post('/api/streamer/key', async (req, res) => {
   const cfg = loadConfig();
   const host = req.body?.host || cfg.googleTv?.host || '';
   if (!host) return res.status(400).json({ ok: false, error: 'Google TV Streamer IP is not configured.' });
   try {
-    const result = await googleTv.sendKey(host, req.body?.key);
+    const result = await googleTv.sendKey(host, req.body?.key, { onTargetResolved: persistResolvedHost });
     res.json(result);
   } catch (err) {
     res.status(502).json({ ok: false, error: err.message });
@@ -394,7 +425,7 @@ app.post('/api/streamer/text', async (req, res) => {
   const host = req.body?.host || cfg.googleTv?.host || '';
   if (!host) return res.status(400).json({ ok: false, error: 'Google TV Streamer IP is not configured.' });
   try {
-    const result = await googleTv.sendText(host, req.body?.text);
+    const result = await googleTv.sendText(host, req.body?.text, { onTargetResolved: persistResolvedHost });
     res.json(result);
   } catch (err) {
     res.status(502).json({ ok: false, error: err.message });
@@ -414,7 +445,7 @@ app.post('/api/streamer/launch', async (req, res) => {
         .find(([k, v]) => v && String(k).trim().toUpperCase() === targetUpper);
       if (matchedEntry) targetUrl = String(matchedEntry[1]).trim();
     }
-    const result = await googleTv.launchApp(host, req.body?.appId, targetUrl);
+    const result = await googleTv.launchApp(host, req.body?.appId, targetUrl, { onTargetResolved: persistResolvedHost });
     res.json(result);
   } catch (err) {
     res.status(502).json({ ok: false, error: err.message });
@@ -491,6 +522,11 @@ function startServer(port, attempt = 0) {
       console.log(`Preferred port ${PREFERRED_PORT} was in use; auto-selected port ${activePort}.`);
     }
     console.log(`FieldCast server running on http://${HOST}:${activePort}`);
+    try {
+      if (loadConfig().googleTv?.host) {
+        googleTv.warmupMdns();
+      }
+    } catch {}
   });
 
   server.listen(port, HOST);

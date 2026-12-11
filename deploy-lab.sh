@@ -119,9 +119,20 @@ if ! [[ "$PREFERRED_PORT" =~ ^[0-9]+$ ]] || [ "$PREFERRED_PORT" -lt 1 ] || [ "$P
   PREFERRED_PORT=3000
 fi
 
+# Optional host-network mode for LAN mDNS auto-discovery (Google TV Wireless Debugging)
+HOST_NETWORK_VAL="${HOST_NETWORK:-$(read_env_var HOST_NETWORK)}"
+for arg in "$@"; do
+  if [ "$arg" = "--host-network" ] || [ "$arg" = "--host-net" ]; then
+    HOST_NETWORK_VAL="true"
+  fi
+done
+
 if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
   # If the existing fieldcast container is already holding a port, allow reusing it on redeploys
   OWN_PORT="$(docker port fieldcast 3000/tcp 2>/dev/null | awk -F: 'NR==1 {print $NF}' || true)"
+  if [ -z "$OWN_PORT" ] && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'fieldcast'; then
+    OWN_PORT="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' fieldcast 2>/dev/null | awk -F= '$1=="PORT"{print $2}' | tail -n 1 || true)"
+  fi
 
   CHOSEN_PORT="$(find_available_port "$PREFERRED_PORT" "$OWN_PORT")" || {
     echo "ERROR: Could not find an available port starting from ${PREFERRED_PORT}."
@@ -137,15 +148,21 @@ if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; 
   set_env_var HOST_PORT "$CHOSEN_PORT"
   export HOST_PORT="$CHOSEN_PORT"
 
-  echo "==> Docker Compose detected. Building and starting FieldCast container on port ${CHOSEN_PORT}..."
-  docker compose up -d --build
+  if [ "$HOST_NETWORK_VAL" = "true" ] || [ "$HOST_NETWORK_VAL" = "1" ]; then
+    set_env_var HOST_NETWORK "true"
+    echo "==> Docker Compose (HOST NETWORK / mDNS auto-discovery enabled) on port ${CHOSEN_PORT}..."
+    docker compose -f docker-compose.host.yml up -d --build
+  else
+    echo "==> Docker Compose detected. Building and starting FieldCast container on port ${CHOSEN_PORT}..."
+    docker compose up -d --build
+  fi
   LAN_IP="$(hostname -I 2>/dev/null | awk '{print $1}' || echo 'localhost')"
   echo ""
   echo "FieldCast is running!"
   echo "  Web UI:         http://${LAN_IP}:${CHOSEN_PORT}"
   echo "  Chromebook APK: http://${LAN_IP}:${CHOSEN_PORT}/downloads/fieldcast-chromebook.apk"
   echo ""
-  echo "Open the Web UI and click 'Tuners & Lab' to connect Jellyfin, Plex, HDHomeRun, or M3U."
+  echo "Open the Web UI and click 'Tuners & Lab' to connect Jellyfin, Plex, HDHomeRun, or Google TV Streamer."
   exit 0
 fi
 

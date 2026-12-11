@@ -1,0 +1,13 @@
+services:
+  fieldcast:
+    build: .
+    container_name: fieldcast
+    restart: unless-stopped
+    network_mode: host
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - PORT=${HOST_PORT:-3000}
+    volumes:
+      - ./data:/app/data

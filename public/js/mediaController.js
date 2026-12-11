@@ -249,6 +249,8 @@ window.MediaController = (function () {
       btn.addEventListener('click', () => testConnection(btn.dataset.test));
     });
     document.getElementById('pairGoogleTvBtn')?.addEventListener('click', pairGoogleTv);
+    document.getElementById('discoverGoogleTvBtn')?.addEventListener('click', discoverGoogleTv);
+    document.getElementById('enableTcpip5555Btn')?.addEventListener('click', enableGoogleTvTcpip5555);
 
     // RedZone pop media button
     document.getElementById('rzPopMediaBtn')?.addEventListener('click', () => {
@@ -1150,13 +1152,114 @@ window.MediaController = (function () {
       });
       const data = await res.json();
       if (data.ok) {
+        if (data.discoveredTarget && els.cfgGoogleTvHost) {
+          els.cfgGoogleTvHost.value = data.discoveredTarget;
+        }
         if (statusEl) {
           statusEl.className = 'conn-status ok';
-          statusEl.textContent = `✓ ${data.message || 'Paired successfully! Now click Test ADB.'}`;
+          statusEl.textContent = data.discoveredTarget
+            ? `✓ Paired & auto-discovered ${data.discoveredTarget}! Click Test ADB or Save.`
+            : `✓ ${data.message || 'Paired!'} Now enter the Wireless debugging IP:Port (or click Discover), then Test ADB.`;
         }
       } else if (statusEl) {
         statusEl.className = 'conn-status err';
         statusEl.textContent = `✕ ${data.error || 'Pairing failed'}`;
+      }
+    } catch (err) {
+      if (statusEl) {
+        statusEl.className = 'conn-status err';
+        statusEl.textContent = `✕ ${err.message}`;
+      }
+    }
+  }
+
+  async function discoverGoogleTv() {
+    const statusEl = document.getElementById('statusGoogleTv');
+    if (statusEl) {
+      statusEl.className = 'conn-status';
+      statusEl.textContent = 'Scanning LAN via ADB mDNS for Wireless Debugging devices...';
+    }
+    try {
+      const res = await fetch('/api/streamer/discover');
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Discovery failed');
+      }
+      const connects = data.connectTargets || [];
+      const pairings = data.pairingTargets || [];
+
+      if (pairings.length && els.cfgGoogleTvPairPort && !els.cfgGoogleTvPairPort.value.trim()) {
+        els.cfgGoogleTvPairPort.value = String(pairings[0].port);
+      }
+
+      if (!connects.length) {
+        if (statusEl) {
+          statusEl.className = 'conn-status err';
+          statusEl.textContent = '✕ No Wireless Debugging devices seen via mDNS. Ensure Wireless debugging is ON and run ./deploy-lab.sh --host-network (HOST_NETWORK=true in .env) so Docker receives LAN mDNS broadcasts.';
+        }
+        return;
+      }
+
+      // Prefer matching current IP if user already typed one
+      const currentIp = (els.cfgGoogleTvHost?.value || '').trim().replace(/:\d+$/, '');
+      const chosen = connects.find(d => currentIp && d.ip === currentIp) || connects[0];
+      if (els.cfgGoogleTvHost) {
+        els.cfgGoogleTvHost.value = chosen.target;
+      }
+      if (statusEl) {
+        statusEl.className = 'conn-status ok';
+        if (connects.length === 1) {
+          statusEl.textContent = `✓ Discovered ${chosen.target} via mDNS! Click Test ADB or Save.`;
+        } else {
+          statusEl.innerHTML = `✓ Discovered ${connects.length} devices: ` + connects.map(d =>
+            `<button type="button" class="ch-btn" data-pick-gtv="${escapeHtml(d.target)}" style="margin-left:4px;">${escapeHtml(d.target)}</button>`
+          ).join('');
+          statusEl.querySelectorAll('[data-pick-gtv]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              if (els.cfgGoogleTvHost) els.cfgGoogleTvHost.value = btn.dataset.pickGtv;
+              toastCb(`Selected ${btn.dataset.pickGtv} — click Test ADB or Save.`);
+            });
+          });
+        }
+      }
+    } catch (err) {
+      if (statusEl) {
+        statusEl.className = 'conn-status err';
+        statusEl.textContent = `✕ ${err.message}`;
+      }
+    }
+  }
+
+  async function enableGoogleTvTcpip5555() {
+    const host = (els.cfgGoogleTvHost?.value || '').trim();
+    const statusEl = document.getElementById('statusGoogleTv');
+    if (!host) {
+      if (statusEl) {
+        statusEl.className = 'conn-status err';
+        statusEl.textContent = '✕ Enter your current Wireless Debugging IP:Port first (or click Discover).';
+      }
+      return;
+    }
+    if (statusEl) {
+      statusEl.className = 'conn-status';
+      statusEl.textContent = 'Switching Streamer ADB to fixed port 5555...';
+    }
+    try {
+      const res = await fetch('/api/streamer/tcpip5555', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ host })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Failed enabling port 5555');
+      }
+      if (els.cfgGoogleTvHost && data.target) {
+        els.cfgGoogleTvHost.value = data.target;
+      }
+      if (statusEl) {
+        statusEl.className = 'conn-status ok';
+        statusEl.textContent = `✓ Switched Streamer to ${data.target} (active until next Streamer reboot). Click Save!`;
       }
     } catch (err) {
       if (statusEl) {
@@ -1854,7 +1957,11 @@ window.MediaController = (function () {
         else if (source === 'hdhomerun') statusEl.textContent = `✓ Found ${data.friendlyName} (${data.tunerCount} tuners)`;
         else if (source === 'm3u') statusEl.textContent = `✓ Loaded M3U playlist (${data.channelCount} streams)`;
         else if (source === 'googletv') {
-          statusEl.textContent = `✓ Connected to ${data.model || 'Google TV'} (${data.target})${data.currentApp ? ` · Active: ${data.currentApp}` : ''}`;
+          if (data.target && els.cfgGoogleTvHost) {
+            els.cfgGoogleTvHost.value = data.target;
+          }
+          const prefix = data.autoDiscovered ? 'Auto-discovered & connected' : 'Connected';
+          statusEl.textContent = `✓ ${prefix} to ${data.model || 'Google TV'} (${data.target})${data.currentApp ? ` · Active: ${data.currentApp}` : ''}`;
         }
       } else {
         statusEl.className = 'conn-status err';
