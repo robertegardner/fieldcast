@@ -40,6 +40,7 @@ function defaultConfig() {
     streamingFallback: 'smart', // 'smart' | 'yttv' | 'network' | 'gtv' | 'off'
     googleTv: {
       host: (process.env.GOOGLE_TV_HOST || '').trim(),
+      mode: 'atv', // 'atv' (Android TV Remote v2 port 6466) | 'adb' (ADB Wireless Debugging)
       captureChannel: null, // e.g. { source: "plex", channelId: "1::0", number: "0", name: "Channel 0" }
       deepLinks: {}, // e.g. { "ESPN": "https://tv.youtube.com/watch/..." }
       keepTcpip5555: false
@@ -101,8 +102,14 @@ function saveConfig(partial) {
     else mergedDeepLinks[k] = clean;
   }
 
+  const allowedGtvModes = new Set(['atv', 'adb']);
+  const nextGtvMode = allowedGtvModes.has(partial.googleTv?.mode)
+    ? partial.googleTv.mode
+    : (allowedGtvModes.has(current.googleTv?.mode) ? current.googleTv.mode : 'atv');
+
   const nextGoogleTv = {
     host: (partial.googleTv?.host ?? current.googleTv?.host ?? '').trim(),
+    mode: nextGtvMode,
     captureChannel: partial.googleTv && Object.prototype.hasOwnProperty.call(partial.googleTv, 'captureChannel')
       ? (partial.googleTv.captureChannel && partial.googleTv.captureChannel.channelId
           ? partial.googleTv.captureChannel

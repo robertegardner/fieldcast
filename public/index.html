@@ -25,7 +25,7 @@
         <div class="brand-text">
           <div class="brand-title-row">
             <h1 class="brand-title">FIELDCAST</h1>
-            <span class="version-pill" id="appVersionBadge" title="FieldCast version">v1.5.3</span>
+            <span class="version-pill" id="appVersionBadge" title="FieldCast version">v1.6.0</span>
           </div>
           <span class="brand-sub" id="weekLabel">NFL LIVE</span>
         </div>
@@ -489,7 +489,7 @@
         <div>
           <h2 id="settingsTitle">Homelab Media &amp; Tuner Connections</h2>
           <p class="modal-sub">Saved locally on the FieldCast server in <code>data/config.json</code>. Credentials stay server-side.</p>
-          <div class="settings-version-tag" id="settingsVersionInfo">FieldCast Web v1.5.3</div>
+          <div class="settings-version-tag" id="settingsVersionInfo">FieldCast Web v1.6.0</div>
         </div>
         <button class="icon-btn icon-only" id="closeSettingsBtn" aria-label="Close settings">✕</button>
       </div>
@@ -590,56 +590,86 @@
           <div class="config-section-head">
             <h3>Google TV Streamer (HDMI Capture Control)</h3>
             <div class="btn-row">
-              <button type="button" class="btn-ghost-sm" id="discoverGoogleTvBtn" title="Find active ADB port via attached sessions, mDNS, and direct IP port scan">Discover</button>
-              <button type="button" class="btn-ghost-sm" id="enableTcpip5555Btn" title="Switch connected Streamer to fixed port 5555 now">Enable :5555</button>
-              <button type="button" class="btn-ghost-sm test-conn-btn" data-test="googletv">Test ADB</button>
+              <button type="button" class="btn-ghost-sm adb-only-btn hidden" id="discoverGoogleTvBtn" title="Find active ADB port via attached sessions, mDNS, and direct IP port scan">Discover</button>
+              <button type="button" class="btn-ghost-sm adb-only-btn hidden" id="enableTcpip5555Btn" title="Switch connected Streamer to fixed port 5555 now">Enable :5555</button>
+              <button type="button" class="btn-ghost-sm test-conn-btn" id="testGoogleTvBtn" data-test="googletv">Test Remote</button>
             </div>
           </div>
-          <p class="modal-sub">Control a Google TV Streamer feeding an HDMI capture channel (e.g. Channel 0 on Plex/Jellyfin) over LAN ADB. Click <strong>Discover</strong> to find its live port via attached sessions, mDNS, or direct IP TCP port scan (works even if your router blocks mDNS). FieldCast auto-heals dynamic Wireless Debugging port changes across reboots.</p>
+          <p class="modal-sub">Control a Google TV Streamer feeding an HDMI capture channel (e.g. Channel 0 on Plex/Jellyfin). <strong>Android TV Remote v2 (Recommended)</strong> uses fixed port <code>6466</code> permanently across every reboot — no Developer Options, no mDNS, and no port scanning needed.</p>
           <div class="form-grid-2">
             <label class="field-label">
-              <span>Google TV Streamer IP:Port (Wireless Debugging or :5555)</span>
-              <input type="text" id="cfgGoogleTvHost" placeholder="192.168.1.75:38421 or 192.168.1.75" />
-            </label>
-            <label class="field-label">
-              <span>HDMI Capture Channel (e.g. Channel 0 on Plex/Jellyfin)</span>
-              <select id="cfgGoogleTvCaptureChannel">
-                <option value="">None (control only)</option>
+              <span>Control Protocol</span>
+              <select id="cfgGoogleTvMode">
+                <option value="atv">Android TV Remote v2 (Port 6466 — Survives Reboots)</option>
+                <option value="adb">ADB Wireless Debugging (Legacy / Advanced)</option>
               </select>
             </label>
+            <label class="field-label">
+              <span id="cfgGoogleTvHostLabel">Google TV Streamer IP Address</span>
+              <input type="text" id="cfgGoogleTvHost" placeholder="192.168.1.75" />
+            </label>
           </div>
-          <label class="direct-audio-check" style="margin-top:8px;">
-            <input type="checkbox" id="cfgGoogleTvKeep5555" />
-            <span>Auto-re-enable <code>:5555</code> after Streamer reboot (background watchdog scans the Streamer IP for Wireless Debugging and runs <code>adb tcpip 5555</code>)</span>
+          <label class="field-label" style="margin-top:8px;">
+            <span>HDMI Capture Channel (e.g. Channel 0 on Plex/Jellyfin)</span>
+            <select id="cfgGoogleTvCaptureChannel">
+              <option value="">None (control only)</option>
+            </select>
           </label>
+
+          <!-- Android TV Remote v2 2-step pairing box -->
+          <div class="pair-details" id="atvRemotePairBox" style="padding:10px 12px;margin-top:10px;">
+            <div style="font-size:12px;font-weight:700;color:var(--text-primary);margin-bottom:4px;">One-Time TV Remote Pairing (Port 6467 → Permanent Port 6466)</div>
+            <p class="modal-sub" style="margin-bottom:8px;">Tune Channel 0 (or look at your TV), click <strong>1. Show Code on TV</strong>, then type the 6-character code that appears on screen and click <strong>2. Confirm Code</strong>. Certificates persist in <code>data/atv-remote/</code> across reboots &amp; updates.</p>
+            <div class="form-grid-3">
+              <div class="field-label" style="justify-content:flex-end;">
+                <button type="button" class="btn-ghost-sm" id="atvPairStartBtn">1. Show Code on TV</button>
+              </div>
+              <label class="field-label">
+                <span>6-Char Code on TV</span>
+                <input type="text" id="cfgAtvPairCode" placeholder="A1B2C3" maxlength="8" autocomplete="off" style="text-transform:uppercase;letter-spacing:0.12em;" />
+              </label>
+              <div class="field-label" style="justify-content:flex-end;">
+                <button type="button" class="btn-ghost-sm" id="atvPairConfirmBtn">2. Confirm Code</button>
+              </div>
+            </div>
+            <div class="conn-status" id="atvPairStatus"></div>
+          </div>
+
+          <!-- ADB-only controls (visible when Control Protocol = ADB) -->
+          <div id="adbModeControls" class="hidden">
+            <label class="direct-audio-check" style="margin-top:8px;">
+              <input type="checkbox" id="cfgGoogleTvKeep5555" />
+              <span>Auto-re-enable <code>:5555</code> after Streamer reboot (background watchdog scans the Streamer IP for Wireless Debugging and runs <code>adb tcpip 5555</code>)</span>
+            </label>
+            <details class="pair-details">
+              <summary>ADB Wireless Debugging Pairing</summary>
+              <div class="pair-body">
+                <p class="modal-sub">Only needed for ADB mode (Settings → Developer Options → Wireless Debugging → Pair device with pairing code).</p>
+                <div class="form-grid-3">
+                  <label class="field-label">
+                    <span>Pairing Port</span>
+                    <input type="text" id="cfgGoogleTvPairPort" placeholder="37123" />
+                  </label>
+                  <label class="field-label">
+                    <span>6-Digit Code</span>
+                    <input type="text" id="cfgGoogleTvPairCode" placeholder="123456" />
+                  </label>
+                  <div class="field-label" style="justify-content:flex-end;">
+                    <button type="button" class="btn-ghost-sm" id="pairGoogleTvBtn">Pair ADB</button>
+                  </div>
+                </div>
+                <div class="conn-status" id="pairGoogleTvStatus"></div>
+              </div>
+            </details>
+          </div>
+
           <div class="conn-status" id="statusGoogleTv"></div>
 
           <details class="pair-details" id="deepLinksDetails">
             <summary>Optional: Direct Channel Deep-Link URLs (1-Click Live Channel Tuning)</summary>
             <div class="pair-body">
-              <p class="modal-sub">Paste a direct live channel URL per network (for example, open a live channel on <code>tv.youtube.com/live</code> in Chrome and copy its <code>https://tv.youtube.com/watch/...</code> URL). When set, clicking a game's tune chip jumps straight to that channel on your Google TV Streamer instead of stopping at the app home screen.</p>
+              <p class="modal-sub">Paste a direct live channel URL per network (for example, open a live channel on <code>tv.youtube.com/live</code> in Chrome and copy its <code>https://tv.youtube.com/watch/...</code> URL). Works with both <strong>Android TV Remote v2</strong> and ADB to jump straight to that live channel on your Google TV Streamer.</p>
               <div class="form-grid-2 deeplink-grid" id="googleTvDeepLinksGrid"></div>
-            </div>
-          </details>
-
-          <details class="pair-details">
-            <summary>Optional: Android 11+/14 Wireless Debugging Pairing</summary>
-            <div class="pair-body">
-              <p class="modal-sub">Only needed if your Google TV uses Android Wireless Debugging (Settings → Developer Options → Wireless Debugging → Pair device with pairing code).</p>
-              <div class="form-grid-3">
-                <label class="field-label">
-                  <span>Pairing Port</span>
-                  <input type="text" id="cfgGoogleTvPairPort" placeholder="37123" />
-                </label>
-                <label class="field-label">
-                  <span>6-Digit Code</span>
-                  <input type="text" id="cfgGoogleTvPairCode" placeholder="123456" />
-                </label>
-                <div class="field-label" style="justify-content:flex-end;">
-                  <button type="button" class="btn-ghost-sm" id="pairGoogleTvBtn">Pair Streamer</button>
-                </div>
-              </div>
-              <div class="conn-status" id="pairGoogleTvStatus"></div>
             </div>
           </details>
         </div>

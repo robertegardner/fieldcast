@@ -17,6 +17,7 @@ const {
 } = require('./media/streamProxy');
 const transcoder = require('./media/transcoder');
 const googleTv = require('./media/googleTv');
+const atvRemote = require('./media/atvRemote');
 
 // Load .env if present (minimal zero-dep loader)
 const envPath = path.join(__dirname, '..', '.env');
@@ -31,7 +32,7 @@ if (fs.existsSync(envPath)) {
 }
 
 const pkg = require('../package.json');
-const APP_VERSION = pkg.version || '1.5.3';
+const APP_VERSION = pkg.version || '1.6.0';
 
 const app = express();
 app.set('trust proxy', true);
@@ -129,14 +130,26 @@ app.put('/api/preferences', (req, res) => {
 // HOMELAB MEDIA & TUNER API
 // ========================
 
+function decorateConfigForClient(safeCfg) {
+  const host = safeCfg.googleTv?.host || '';
+  return {
+    ...safeCfg,
+    googleTv: {
+      ...(safeCfg.googleTv || {}),
+      mode: safeCfg.googleTv?.mode || 'atv',
+      atvPaired: atvRemote.isPaired(host)
+    }
+  };
+}
+
 app.get('/api/media/config', (req, res) => {
-  res.json(getSafeConfigForClient());
+  res.json(decorateConfigForClient(getSafeConfigForClient()));
 });
 
 app.put('/api/media/config', (req, res) => {
   try {
     saveConfig(req.body || {});
-    res.json({ ok: true, config: getSafeConfigForClient() });
+    res.json({ ok: true, config: decorateConfigForClient(getSafeConfigForClient()) });
   } catch (err) {
     res.status(500).json({ error: `Failed to save config: ${err.message}` });
   }
@@ -174,6 +187,10 @@ app.post('/api/media/test', async (req, res) => {
     }
     if (source === 'googletv') {
       const host = override?.host ?? saved.googleTv?.host ?? '';
+      const mode = override?.mode || saved.googleTv?.mode || 'atv';
+      if (mode === 'atv') {
+        return res.json(await atvRemote.testConnection(host));
+      }
       const keepTcpip5555 = override && Object.prototype.hasOwnProperty.call(override, 'keepTcpip5555')
         ? Boolean(override.keepTcpip5555)
         : Boolean(saved.googleTv?.keepTcpip5555);
@@ -241,6 +258,8 @@ app.get('/api/media/channels', async (req, res) => {
     streamingFallback: cfg.streamingFallback || 'smart',
     googleTv: {
       configured: Boolean(cfg.googleTv?.host),
+      mode: cfg.googleTv?.mode || 'atv',
+      atvPaired: atvRemote.isPaired(cfg.googleTv?.host || ''),
       adbAvailable: googleTv.hasAdb(),
       host: cfg.googleTv?.host || '',
       captureChannel: cfg.googleTv?.captureChannel || null,
@@ -379,6 +398,28 @@ function googleTvOpts(cfg) {
   };
 }
 
+function getStreamerMode(cfg, overrideMode) {
+  if (overrideMode === 'atv' || overrideMode === 'adb') return overrideMode;
+  return cfg?.googleTv?.mode === 'adb' ? 'adb' : 'atv';
+}
+
+app.post('/api/streamer/atv/pair/start', async (req, res) => {
+  const cfg = loadConfig();
+  const host = String(req.body?.host || cfg.googleTv?.host || '').trim();
+  const result = await atvRemote.startPairing(host);
+  res.status(result.ok ? 200 : 400).json(result);
+});
+
+app.post('/api/streamer/atv/pair/confirm', async (req, res) => {
+  const result = await atvRemote.confirmPairing(req.body?.code);
+  if (result.ok && result.hostIp) {
+    try {
+      saveConfig({ googleTv: { host: result.hostIp, mode: 'atv' } });
+    } catch {}
+  }
+  res.status(result.ok ? 200 : 400).json(result);
+});
+
 app.get('/api/streamer/discover', async (req, res) => {
   const cfg = loadConfig();
   const host = String(req.query?.host || cfg.googleTv?.host || '').trim();
@@ -392,13 +433,25 @@ app.get('/api/streamer/discover', async (req, res) => {
 app.get('/api/streamer/status', async (req, res) => {
   const cfg = loadConfig();
   const host = cfg.googleTv?.host || '';
+  const mode = getStreamerMode(cfg);
   if (!host) {
-    return res.json({ ok: true, configured: false, adbAvailable: googleTv.hasAdb(), host: '' });
+    return res.json({
+      ok: true,
+      configured: false,
+      mode,
+      atvPaired: atvRemote.isPaired(''),
+      adbAvailable: googleTv.hasAdb(),
+      host: ''
+    });
   }
-  const test = await googleTv.testConnection(host, googleTvOpts(cfg));
+  const test = mode === 'atv'
+    ? await atvRemote.testConnection(host)
+    : await googleTv.testConnection(host, googleTvOpts(cfg));
   res.json({
     ...test,
     configured: true,
+    mode,
+    atvPaired: atvRemote.isPaired(host),
     adbAvailable: googleTv.hasAdb(),
     host: test.target || host,
     captureChannel: cfg.googleTv?.captureChannel || null
@@ -430,9 +483,12 @@ app.post('/api/streamer/tcpip5555', async (req, res) => {
 app.post('/api/streamer/key', async (req, res) => {
   const cfg = loadConfig();
   const host = req.body?.host || cfg.googleTv?.host || '';
+  const mode = getStreamerMode(cfg, req.body?.mode);
   if (!host) return res.status(400).json({ ok: false, error: 'Google TV Streamer IP is not configured.' });
   try {
-    const result = await googleTv.sendKey(host, req.body?.key, googleTvOpts(cfg));
+    const result = mode === 'atv'
+      ? await atvRemote.sendKey(host, req.body?.key)
+      : await googleTv.sendKey(host, req.body?.key, googleTvOpts(cfg));
     res.json(result);
   } catch (err) {
     res.status(502).json({ ok: false, error: err.message });
@@ -442,9 +498,12 @@ app.post('/api/streamer/key', async (req, res) => {
 app.post('/api/streamer/text', async (req, res) => {
   const cfg = loadConfig();
   const host = req.body?.host || cfg.googleTv?.host || '';
+  const mode = getStreamerMode(cfg, req.body?.mode);
   if (!host) return res.status(400).json({ ok: false, error: 'Google TV Streamer IP is not configured.' });
   try {
-    const result = await googleTv.sendText(host, req.body?.text, googleTvOpts(cfg));
+    const result = mode === 'atv'
+      ? await atvRemote.sendText(host, req.body?.text)
+      : await googleTv.sendText(host, req.body?.text, googleTvOpts(cfg));
     res.json(result);
   } catch (err) {
     res.status(502).json({ ok: false, error: err.message });
@@ -454,6 +513,7 @@ app.post('/api/streamer/text', async (req, res) => {
 app.post('/api/streamer/launch', async (req, res) => {
   const cfg = loadConfig();
   const host = req.body?.host || cfg.googleTv?.host || '';
+  const mode = getStreamerMode(cfg, req.body?.mode);
   if (!host) return res.status(400).json({ ok: false, error: 'Google TV Streamer IP is not configured.' });
   try {
     let targetUrl = String(req.body?.url || '').trim();
@@ -464,7 +524,9 @@ app.post('/api/streamer/launch', async (req, res) => {
         .find(([k, v]) => v && String(k).trim().toUpperCase() === targetUpper);
       if (matchedEntry) targetUrl = String(matchedEntry[1]).trim();
     }
-    const result = await googleTv.launchApp(host, req.body?.appId, targetUrl, googleTvOpts(cfg));
+    const result = mode === 'atv'
+      ? await atvRemote.launchApp(host, req.body?.appId, targetUrl)
+      : await googleTv.launchApp(host, req.body?.appId, targetUrl, googleTvOpts(cfg));
     res.json(result);
   } catch (err) {
     res.status(502).json({ ok: false, error: err.message });
@@ -522,7 +584,8 @@ function startGoogleTvWatchdog() {
   const runTick = async () => {
     try {
       const cfg = loadConfig();
-      if (!cfg.googleTv?.host || !cfg.googleTv?.keepTcpip5555) return;
+      // Only run ADB :5555 watchdog when explicitly in ADB mode (Android TV Remote v2 port 6466 needs no watchdog!)
+      if (getStreamerMode(cfg) !== 'adb' || !cfg.googleTv?.host || !cfg.googleTv?.keepTcpip5555) return;
       const res = await googleTv.checkAndMaintainTcpip5555(cfg.googleTv.host, {
         onTargetResolved: persistResolvedHost
       });
@@ -531,7 +594,6 @@ function startGoogleTvWatchdog() {
       }
     } catch {}
   };
-  // Check once shortly after boot, then every 5 minutes (lightweight single-port TCP check when :5555 is healthy)
   setTimeout(runTick, 8000).unref();
   gtvWatchdogTimer = setInterval(runTick, 5 * 60 * 1000);
   gtvWatchdogTimer.unref();
@@ -563,7 +625,8 @@ function startServer(port, attempt = 0) {
     }
     console.log(`FieldCast server running on http://${HOST}:${activePort}`);
     try {
-      if (loadConfig().googleTv?.host) {
+      const cfg = loadConfig();
+      if (cfg.googleTv?.host && getStreamerMode(cfg) === 'adb') {
         googleTv.warmupMdns();
       }
     } catch {}
@@ -578,6 +641,7 @@ startServer(PREFERRED_PORT);
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
     transcoder.stopAllSessions();
+    atvRemote.closeAllSessions();
     process.exit(0);
   });
 }

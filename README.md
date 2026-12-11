@@ -64,7 +64,7 @@ Click **Tuners & Lab** in the top-right header (saved to `data/config.json`, tok
 - **Jellyfin**: Enter your server URL (e.g. `http://192.168.1.10:8096`) and generate an API key in Jellyfin under **Dashboard → API Keys**.
 - **Plex**: Enter your server URL (e.g. `http://192.168.1.10:32400`) and your `X-Plex-Token` (in Plex Web, open any item → *Get Info → View XML* and copy the `X-Plex-Token` query param).
 - **HDHomeRun**: Enter your tuner's LAN URL (e.g. `http://192.168.1.50`).
-- **Google TV Streamer (HDMI Capture Control)**: On Android TV 14+, enable **Developer Options → Wireless debugging** and pair once using **Pair Streamer**. FieldCast auto-discovers and auto-heals dynamic Wireless Debugging `IP:Port` changes across reboots using **attached ADB sessions + LAN mDNS + direct IP TCP port scanning** (so it works even if your router/AP blocks multicast). Enable **Auto-re-enable :5555 after reboot** to automatically re-open classic port `5555` whenever the Streamer restarts. Select your HDMI Capture Channel (e.g. Channel 0 on Plex/Jellyfin). ADB keys are persisted in `data/adb-home/.android` across container rebuilds.
+- **Google TV Streamer (HDMI Capture Control)**: Enter your Streamer's LAN IP (e.g. `192.168.1.75`) with **Android TV Remote v2 (Recommended)** selected, click **1. Show Code on TV**, type the 6-character code shown on Channel 0, and click **2. Confirm Code**. Uses permanent TLS port `6466` that survives every reboot with zero Developer Options, zero mDNS, and zero port scanning (and supports full D-pad/media control plus 1-click app & direct channel deep-links). Client certificates are persisted in `data/atv-remote/` across container rebuilds. Legacy ADB mode is also available under Control Protocol.
 
 ## Reverse Proxy with Nginx Proxy Manager (NPM)
 
@@ -79,7 +79,7 @@ FieldCast is reverse-proxy ready (`trust proxy` enabled, all stream/HLS/audio ro
    - **Websockets Support:** On
    - **Block Common Exploits:** Off *(optional, avoids false positives on HLS proxy query URLs)*
    - **SSL tab:** Request/select your SSL cert, enable **Force SSL** and **HTTP/2 Support**.
-   - **Access List:** Keep LAN-only (or attach an NPM Access List) since **Tuners & Lab** controls local tuners and Google TV ADB.
+   - **Access List:** Keep LAN-only (or attach an NPM Access List) since **Tuners & Lab** controls local tuners and Google TV.
 3. Optional **Advanced** tab snippet (keeps long-running live audio/MPEG-TS streams from timing out):
    ```nginx
    proxy_buffering off;
@@ -90,19 +90,19 @@ FieldCast is reverse-proxy ready (`trust proxy` enabled, all stream/HLS/audio ro
 
 ## Chromebook Android App (APK)
 
-A signed, standalone ChromeOS-optimized Android APK is built at `dist/fieldcast-chromebook-v1.5.3.apk` (also downloadable from `https://fieldcast.<yourdomain>/downloads/fieldcast-chromebook.apk`).
+A signed, standalone ChromeOS-optimized Android APK is built at `dist/fieldcast-chromebook-v1.6.0.apk` (also downloadable from `https://fieldcast.<yourdomain>/downloads/fieldcast-chromebook.apk`).
 
-It runs **100% standalone** on your Chromebook using an embedded local ESPN (NFL, MLB, NCAAM, NCAAW, NBA) + Jellyfin/Plex/HDHomeRun/M3U proxy server — or open **Tuners & Lab → Chromebook App Engine** to point it at your FieldCast NPM/LAN URL (recommended for shared favorites, Google TV Streamer ADB control, and FFmpeg HDHomeRun transcoding). If you already saved favorites while in Standalone mode, click **★ Push Standalone Favorites → Server** right after switching to your remote URL!
+It runs **100% standalone** on your Chromebook using an embedded local ESPN (NFL, MLB, NCAAM, NCAAW, NBA) + Jellyfin/Plex/HDHomeRun/M3U proxy server — or open **Tuners & Lab → Chromebook App Engine** to point it at your FieldCast NPM/LAN URL (recommended for shared favorites, Google TV Streamer Remote control, and FFmpeg HDHomeRun transcoding). If you already saved favorites while in Standalone mode, click **★ Push Standalone Favorites → Server** right after switching to your remote URL!
 
 ### Installing on a Chromebook (ADB Sideload)
 
 1. On your Chromebook, open **Settings → Advanced → Developers → Linux development environment** and enable **Develop Android apps → Enable ADB debugging** (requires one reboot).
-2. Copy `dist/fieldcast-chromebook-v1.5.3.apk` into your Chromebook's **Linux files** folder.
+2. Copy `dist/fieldcast-chromebook-v1.6.0.apk` into your Chromebook's **Linux files** folder.
 3. Open the Chromebook **Terminal** app and run:
    ```bash
    sudo apt update && sudo apt install -y adb
    adb connect arc
-   adb -s emulator-5554 install -r fieldcast-chromebook-v1.5.3.apk
+   adb -s emulator-5554 install -r fieldcast-chromebook-v1.6.0.apk
    ```
    *(If `adb devices` shows a different target ID such as `100.115.92.2:5555`, pass that ID to `-s`.)*
 4. Launch **FieldCast** right from your Chromebook app launcher!

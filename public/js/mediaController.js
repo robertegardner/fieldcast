@@ -157,9 +157,16 @@ window.MediaController = (function () {
     els.cfgHdhrUrl = document.getElementById('cfgHdhrUrl');
     els.cfgM3uUrl = document.getElementById('cfgM3uUrl');
     els.googleTvSection = document.getElementById('googleTvSection');
+    els.cfgGoogleTvMode = document.getElementById('cfgGoogleTvMode');
+    els.cfgGoogleTvHostLabel = document.getElementById('cfgGoogleTvHostLabel');
     els.cfgGoogleTvHost = document.getElementById('cfgGoogleTvHost');
     els.cfgGoogleTvCaptureChannel = document.getElementById('cfgGoogleTvCaptureChannel');
     els.cfgGoogleTvKeep5555 = document.getElementById('cfgGoogleTvKeep5555');
+    els.testGoogleTvBtn = document.getElementById('testGoogleTvBtn');
+    els.atvRemotePairBox = document.getElementById('atvRemotePairBox');
+    els.cfgAtvPairCode = document.getElementById('cfgAtvPairCode');
+    els.atvPairStatus = document.getElementById('atvPairStatus');
+    els.adbModeControls = document.getElementById('adbModeControls');
     els.googleTvDeepLinksGrid = document.getElementById('googleTvDeepLinksGrid');
     els.cfgGoogleTvPairPort = document.getElementById('cfgGoogleTvPairPort');
     els.cfgGoogleTvPairCode = document.getElementById('cfgGoogleTvPairCode');
@@ -248,6 +255,15 @@ window.MediaController = (function () {
 
     document.querySelectorAll('.test-conn-btn').forEach(btn => {
       btn.addEventListener('click', () => testConnection(btn.dataset.test));
+    });
+    els.cfgGoogleTvMode?.addEventListener('change', syncGoogleTvModeUi);
+    document.getElementById('atvPairStartBtn')?.addEventListener('click', startAtvPairing);
+    document.getElementById('atvPairConfirmBtn')?.addEventListener('click', confirmAtvPairing);
+    els.cfgAtvPairCode?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        confirmAtvPairing();
+      }
     });
     document.getElementById('pairGoogleTvBtn')?.addEventListener('click', pairGoogleTv);
     document.getElementById('discoverGoogleTvBtn')?.addEventListener('click', discoverGoogleTv);
@@ -1149,6 +1165,118 @@ window.MediaController = (function () {
     }
   }
 
+  function syncGoogleTvModeUi() {
+    const mode = els.cfgGoogleTvMode?.value || 'atv';
+    const isAtv = mode === 'atv';
+    els.atvRemotePairBox?.classList.toggle('hidden', !isAtv);
+    els.adbModeControls?.classList.toggle('hidden', isAtv);
+    document.querySelectorAll('.adb-only-btn').forEach(b => b.classList.toggle('hidden', isAtv));
+    if (els.testGoogleTvBtn) {
+      els.testGoogleTvBtn.textContent = isAtv ? 'Test Remote' : 'Test ADB';
+    }
+    if (els.cfgGoogleTvHostLabel) {
+      els.cfgGoogleTvHostLabel.textContent = isAtv
+        ? 'Google TV Streamer IP Address'
+        : 'Google TV Streamer IP:Port (Wireless Debugging or :5555)';
+    }
+    if (els.cfgGoogleTvHost) {
+      els.cfgGoogleTvHost.placeholder = isAtv ? '192.168.1.75' : '192.168.1.75:38421 or 192.168.1.75';
+    }
+  }
+
+  async function startAtvPairing() {
+    const host = (els.cfgGoogleTvHost?.value || '').trim();
+    const statusEl = els.atvPairStatus;
+    if (!host) {
+      if (statusEl) {
+        statusEl.className = 'conn-status err';
+        statusEl.textContent = '✕ Enter your Google TV Streamer IP address first (e.g. 192.168.1.75).';
+      }
+      els.cfgGoogleTvHost?.focus();
+      return;
+    }
+    if (statusEl) {
+      statusEl.className = 'conn-status';
+      statusEl.textContent = 'Connecting to port 6467 to display pairing code on your TV...';
+    }
+    try {
+      const res = await fetch('/api/streamer/atv/pair/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ host })
+      });
+      const data = await readJsonSafe(res);
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Could not start TV Remote pairing');
+      }
+      if (statusEl) {
+        statusEl.className = 'conn-status ok';
+        statusEl.textContent = `✓ ${data.message || 'Check your TV (Channel 0) for the 6-character code, type it above, and click 2. Confirm Code.'}`;
+      }
+      if (els.cfgAtvPairCode) {
+        els.cfgAtvPairCode.value = '';
+        els.cfgAtvPairCode.focus();
+      }
+    } catch (err) {
+      if (statusEl) {
+        statusEl.className = 'conn-status err';
+        statusEl.textContent = `✕ ${err.message}`;
+      }
+    }
+  }
+
+  async function confirmAtvPairing() {
+    const code = (els.cfgAtvPairCode?.value || '').trim();
+    const statusEl = els.atvPairStatus;
+    if (!code) {
+      if (statusEl) {
+        statusEl.className = 'conn-status err';
+        statusEl.textContent = '✕ Type the 6-character code shown on your TV first.';
+      }
+      els.cfgAtvPairCode?.focus();
+      return;
+    }
+    if (statusEl) {
+      statusEl.className = 'conn-status';
+      statusEl.textContent = 'Confirming pairing code with Google TV...';
+    }
+    try {
+      const res = await fetch('/api/streamer/atv/pair/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code })
+      });
+      const data = await readJsonSafe(res);
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Pairing confirmation failed');
+      }
+      if (els.cfgGoogleTvHost && data.hostIp) {
+        els.cfgGoogleTvHost.value = data.hostIp;
+      }
+      if (els.cfgGoogleTvMode) {
+        els.cfgGoogleTvMode.value = 'atv';
+        syncGoogleTvModeUi();
+      }
+      if (els.cfgAtvPairCode) els.cfgAtvPairCode.value = '';
+      if (statusEl) {
+        statusEl.className = 'conn-status ok';
+        statusEl.textContent = `✓ ${data.message || 'Paired permanently over Android TV Remote v2 (port 6466)!'}`;
+      }
+      const mainStatus = document.getElementById('statusGoogleTv');
+      if (mainStatus) {
+        mainStatus.className = 'conn-status ok';
+        mainStatus.textContent = `✓ Paired permanently to ${data.serverName || 'Google TV'} (${data.target}) — survives reboots!`;
+      }
+      toastCb('Google TV Streamer paired permanently via Android TV Remote v2!');
+      loadChannels();
+    } catch (err) {
+      if (statusEl) {
+        statusEl.className = 'conn-status err';
+        statusEl.textContent = `✕ ${err.message}`;
+      }
+    }
+  }
+
   async function pairGoogleTv() {
     const host = (els.cfgGoogleTvHost?.value || '').trim();
     const pairPort = (els.cfgGoogleTvPairPort?.value || '').trim();
@@ -1840,7 +1968,7 @@ window.MediaController = (function () {
     const focusGoogleTv = Boolean(opts && typeof opts === 'object' && opts.focusGoogleTv);
     els.settingsModal.classList.remove('hidden');
     els.saveFeedback.textContent = '';
-    ['statusJellyfin', 'statusPlex', 'statusHdhr', 'statusM3u', 'statusGoogleTv', 'pairGoogleTvStatus'].forEach(id => {
+    ['statusJellyfin', 'statusPlex', 'statusHdhr', 'statusM3u', 'statusGoogleTv', 'pairGoogleTvStatus', 'atvPairStatus'].forEach(id => {
       const el = document.getElementById(id);
       if (el) { el.textContent = ''; el.className = 'conn-status'; }
     });
@@ -1855,8 +1983,14 @@ window.MediaController = (function () {
       els.cfgPlexToken.value = cfg.plex?.token || '';
       els.cfgHdhrUrl.value = cfg.hdhomerun?.url || '';
       els.cfgM3uUrl.value = cfg.m3u?.url || '';
+      if (els.cfgGoogleTvMode) els.cfgGoogleTvMode.value = cfg.googleTv?.mode || 'atv';
       if (els.cfgGoogleTvHost) els.cfgGoogleTvHost.value = cfg.googleTv?.host || '';
       if (els.cfgGoogleTvKeep5555) els.cfgGoogleTvKeep5555.checked = Boolean(cfg.googleTv?.keepTcpip5555);
+      syncGoogleTvModeUi();
+      if (cfg.googleTv?.atvPaired && els.atvPairStatus) {
+        els.atvPairStatus.className = 'conn-status ok';
+        els.atvPairStatus.textContent = '✓ Already paired permanently via Android TV Remote v2 (port 6466). Click Test Remote to verify.';
+      }
       renderCaptureChannelSelect(cfg.googleTv?.captureChannel || googleTvMeta.captureChannel || null);
       renderDeepLinksForm(cfg.googleTv?.deepLinks || googleTvMeta.deepLinks || {});
       networkBindings = cfg.networkBindings || networkBindings || {};
@@ -1864,7 +1998,9 @@ window.MediaController = (function () {
       if (els.cfgStreamingFallback) els.cfgStreamingFallback.value = streamingFallback;
       renderNetworkBindingsForm(networkBindings, focusNetwork);
     } catch {
+      if (els.cfgGoogleTvMode) els.cfgGoogleTvMode.value = googleTvMeta.mode || 'atv';
       if (els.cfgGoogleTvKeep5555) els.cfgGoogleTvKeep5555.checked = Boolean(googleTvMeta.keepTcpip5555);
+      syncGoogleTvModeUi();
       renderCaptureChannelSelect(googleTvMeta.captureChannel || null);
       renderDeepLinksForm(googleTvMeta.deepLinks || {});
       if (els.cfgStreamingFallback) els.cfgStreamingFallback.value = streamingFallback;
@@ -1952,6 +2088,7 @@ window.MediaController = (function () {
       },
       googleTv: {
         host: els.cfgGoogleTvHost ? els.cfgGoogleTvHost.value.trim() : (googleTvMeta.host || ''),
+        mode: els.cfgGoogleTvMode ? els.cfgGoogleTvMode.value : (googleTvMeta.mode || 'atv'),
         captureChannel,
         keepTcpip5555: els.cfgGoogleTvKeep5555 ? Boolean(els.cfgGoogleTvKeep5555.checked) : Boolean(googleTvMeta.keepTcpip5555),
         ...(els.googleTvDeepLinksGrid ? { deepLinks } : {})
@@ -1974,7 +2111,13 @@ window.MediaController = (function () {
     const statusEl = document.getElementById(statusMap[source]);
     if (statusEl) {
       statusEl.className = 'conn-status';
-      statusEl.textContent = source === 'googletv' ? 'Connecting via ADB...' : 'Testing connection...';
+      if (source === 'googletv') {
+        statusEl.textContent = form.googleTv.mode === 'atv'
+          ? 'Connecting via Android TV Remote v2 (port 6466)...'
+          : 'Connecting via ADB...';
+      } else {
+        statusEl.textContent = 'Testing connection...';
+      }
     }
 
     try {
@@ -1991,11 +2134,15 @@ window.MediaController = (function () {
         else if (source === 'hdhomerun') statusEl.textContent = `✓ Found ${data.friendlyName} (${data.tunerCount} tuners)`;
         else if (source === 'm3u') statusEl.textContent = `✓ Loaded M3U playlist (${data.channelCount} streams)`;
         else if (source === 'googletv') {
-          if (data.target && els.cfgGoogleTvHost) {
-            els.cfgGoogleTvHost.value = data.target;
+          if (data.mode === 'atv') {
+            statusEl.textContent = `✓ Connected via Android TV Remote v2 to ${data.model || 'Google TV'} (${data.target})${data.currentApp ? ` · Active: ${data.currentApp}` : ''}`;
+          } else {
+            if (data.target && els.cfgGoogleTvHost) {
+              els.cfgGoogleTvHost.value = data.target;
+            }
+            const prefix = data.autoDiscovered ? 'Auto-discovered & connected' : 'Connected';
+            statusEl.textContent = `✓ ${prefix} via ADB to ${data.model || 'Google TV'} (${data.target})${data.currentApp ? ` · Active: ${data.currentApp}` : ''}`;
           }
-          const prefix = data.autoDiscovered ? 'Auto-discovered & connected' : 'Connected';
-          statusEl.textContent = `✓ ${prefix} to ${data.model || 'Google TV'} (${data.target})${data.currentApp ? ` · Active: ${data.currentApp}` : ''}`;
         }
       } else {
         statusEl.className = 'conn-status err';
