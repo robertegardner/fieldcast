@@ -33,7 +33,7 @@ if (fs.existsSync(envPath)) {
 }
 
 const pkg = require('../package.json');
-const APP_VERSION = pkg.version || '1.7.1';
+const APP_VERSION = pkg.version || '1.7.2';
 
 const app = express();
 app.set('trust proxy', true);

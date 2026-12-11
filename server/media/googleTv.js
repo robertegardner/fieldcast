@@ -881,45 +881,106 @@ async function launchApp(rawHost, appId, customUrl = '', opts = {}) {
 }
 
 async function unlockAndroid14DeepLinks(rawHost, opts = {}) {
-  const conn = await ensureConnected(rawHost, opts);
-  const target = conn.target;
+  const target = await ensureConnected(rawHost, opts);
   const targets = [
-    { name: 'YouTube TV', packages: ['com.google.android.youtube.tvunplugged'] },
-    { name: 'MLB.TV', packages: ['com.bamnetworks.mobile.android.gameday.atbat'] },
-    { name: 'Peacock', packages: ['com.peacocktv.peacockandroid'] },
-    { name: 'Paramount+', packages: ['com.cbs.ott', 'com.cbs.app'] },
-    { name: 'ESPN', packages: ['com.espn.gtv', 'com.espn.score_center'] },
-    { name: 'FOX Sports', packages: ['com.foxsports.videogo', 'com.foxsports.android'] },
-    { name: 'NBC Sports', packages: ['com.nbcsports.apps.tv', 'com.nbcsports.apps.nbcsports'] }
+    {
+      name: 'YouTube TV',
+      packages: ['com.google.android.youtube.tvunplugged', 'com.google.android.apps.youtube.unplugged'],
+      domains: ['tv.youtube.com']
+    },
+    {
+      name: 'MLB.TV',
+      packages: ['com.bamnetworks.mobile.android.gameday.atbat'],
+      domains: ['www.mlb.com', 'mlb.com']
+    },
+    {
+      name: 'Peacock',
+      packages: ['com.peacocktv.peacockandroid'],
+      domains: ['www.peacocktv.com', 'peacocktv.com']
+    },
+    {
+      name: 'Paramount+',
+      packages: ['com.cbs.ott', 'com.cbs.app'],
+      domains: ['www.paramountplus.com', 'paramountplus.com']
+    },
+    {
+      name: 'ESPN',
+      packages: ['com.espn.gtv', 'com.espn.score_center'],
+      domains: ['www.espn.com', 'espn.com']
+    },
+    {
+      name: 'FOX Sports',
+      packages: ['com.foxsports.videogo', 'com.foxsports.android'],
+      domains: ['www.foxsports.com', 'foxsports.com']
+    },
+    {
+      name: 'NBC Sports',
+      packages: ['com.nbcsports.apps.tv', 'com.nbcsports.apps.nbcsports'],
+      domains: ['www.nbcsports.com', 'nbcsports.com']
+    }
   ];
 
-  const unlocked = [];
-  for (const app of targets) {
-    let installedPkg = '';
-    for (const pkg of app.packages) {
-      try {
-        const { stdout } = await runAdb(['-s', target, 'shell', 'pm', 'path', pkg], 4000);
-        if (stdout && stdout.includes('package:')) {
-          installedPkg = pkg;
-          break;
-        }
-      } catch {}
+  // Fetch all installed packages in one fast ADB call
+  const installedSet = new Set();
+  try {
+    const { stdout } = await runAdb(['-s', target, 'shell', 'pm', 'list', 'packages'], 8000);
+    for (const line of String(stdout || '').split(/\r?\n/)) {
+      const m = line.trim().match(/^package:(.+)$/);
+      if (m && m[1]) installedSet.add(m[1].trim());
     }
-    if (!installedPkg) continue;
-    try {
-      await runAdb(['-s', target, 'shell', 'pm', 'set-app-links-allowed', '--user', '0', '--package', installedPkg, 'true'], 5000);
-      await runAdb(['-s', target, 'shell', 'pm', 'set-app-links-user-selection', '--user', '0', '--package', installedPkg, 'true', 'all'], 5000);
-      unlocked.push(`${app.name} (${installedPkg})`);
-    } catch {}
+  } catch {}
+
+  const unlocked = [];
+  const details = [];
+  for (const app of targets) {
+    let matchedPkgs = app.packages.filter(p => installedSet.has(p));
+    if (!matchedPkgs.length) {
+      // Fallback: probe pm path directly if pm list packages was restricted
+      for (const pkg of app.packages) {
+        try {
+          const { stdout } = await runAdb(['-s', target, 'shell', 'pm', 'path', pkg], 4000);
+          if (stdout && stdout.includes('package:')) {
+            matchedPkgs.push(pkg);
+            break;
+          }
+        } catch {}
+      }
+    }
+    if (!matchedPkgs.length) continue;
+
+    for (const pkg of matchedPkgs) {
+      const cmdsOk = [];
+      const cmdsErr = [];
+      try {
+        await runAdb(['-s', target, 'shell', 'pm', 'set-app-links-allowed', '--user', '0', '--package', pkg, 'true'], 5000);
+        cmdsOk.push('allowed');
+      } catch (e) { cmdsErr.push(e.message); }
+      try {
+        await runAdb(['-s', target, 'shell', 'pm', 'set-app-links-user-selection', '--user', '0', '--package', pkg, 'true', 'all'], 5000);
+        cmdsOk.push('all');
+      } catch (e) { cmdsErr.push(e.message); }
+      for (const dom of (app.domains || [])) {
+        try {
+          await runAdb(['-s', target, 'shell', 'pm', 'set-app-links-user-selection', '--user', '0', '--package', pkg, 'true', dom], 5000);
+          cmdsOk.push(dom);
+        } catch {}
+      }
+      if (cmdsOk.length) {
+        unlocked.push(`${app.name} (${pkg})`);
+      }
+      details.push({ app: app.name, package: pkg, ok: cmdsOk, errors: cmdsErr });
+    }
   }
 
   return {
     ok: true,
     target,
+    installedCount: installedSet.size,
     unlocked,
+    details,
     message: unlocked.length
-      ? `Permanently unlocked Android 14 deep-links for: ${unlocked.join(', ')}`
-      : 'Connected, but none of the target streaming apps were detected.'
+      ? `Permanently unlocked Android 14 deep-links on ${target} for: ${unlocked.join(', ')}`
+      : `Connected to ${target} (${installedSet.size} packages visible), but none of the target streaming apps were detected.`
   };
 }
 
