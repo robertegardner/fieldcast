@@ -40,7 +40,8 @@ function defaultConfig() {
     streamingFallback: 'smart', // 'smart' | 'yttv' | 'network' | 'gtv' | 'off'
     googleTv: {
       host: (process.env.GOOGLE_TV_HOST || '').trim(),
-      captureChannel: null // e.g. { source: "plex", channelId: "1::0", number: "0", name: "Channel 0" }
+      captureChannel: null, // e.g. { source: "plex", channelId: "1::0", number: "0", name: "Channel 0" }
+      deepLinks: {} // e.g. { "ESPN": "https://tv.youtube.com/watch/..." }
     },
     favorites: {
       nfl: [],
@@ -68,7 +69,11 @@ function loadConfig() {
         presets: Array.isArray(file.presets) ? file.presets : base.presets,
         networkBindings: { ...base.networkBindings, ...(file.networkBindings || {}) },
         streamingFallback: file.streamingFallback || base.streamingFallback,
-        googleTv: { ...base.googleTv, ...(file.googleTv || {}) },
+        googleTv: {
+          ...base.googleTv,
+          ...(file.googleTv || {}),
+          deepLinks: { ...base.googleTv.deepLinks, ...(file.googleTv?.deepLinks || {}) }
+        },
         favorites: { ...base.favorites, ...(file.favorites || {}) },
         preferences: { ...base.preferences, ...(file.preferences || {}) }
       };
@@ -86,13 +91,23 @@ function saveConfig(partial) {
     ? partial.streamingFallback
     : (current.streamingFallback || 'smart');
 
+  const mergedDeepLinks = partial.googleTv && partial.googleTv.deepLinks && typeof partial.googleTv.deepLinks === 'object'
+    ? { ...(current.googleTv?.deepLinks || {}), ...partial.googleTv.deepLinks }
+    : { ...(current.googleTv?.deepLinks || {}) };
+  for (const [k, v] of Object.entries(mergedDeepLinks)) {
+    const clean = String(v || '').trim();
+    if (!clean) delete mergedDeepLinks[k];
+    else mergedDeepLinks[k] = clean;
+  }
+
   const nextGoogleTv = {
     host: (partial.googleTv?.host ?? current.googleTv?.host ?? '').trim(),
     captureChannel: partial.googleTv && Object.prototype.hasOwnProperty.call(partial.googleTv, 'captureChannel')
       ? (partial.googleTv.captureChannel && partial.googleTv.captureChannel.channelId
           ? partial.googleTv.captureChannel
           : null)
-      : (current.googleTv?.captureChannel || null)
+      : (current.googleTv?.captureChannel || null),
+    deepLinks: mergedDeepLinks
   };
 
   const next = {

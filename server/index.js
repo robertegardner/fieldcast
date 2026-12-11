@@ -31,7 +31,7 @@ if (fs.existsSync(envPath)) {
 }
 
 const pkg = require('../package.json');
-const APP_VERSION = pkg.version || '1.4.1';
+const APP_VERSION = pkg.version || '1.5.0';
 
 const app = express();
 app.set('trust proxy', true);
@@ -238,6 +238,7 @@ app.get('/api/media/channels', async (req, res) => {
       adbAvailable: googleTv.hasAdb(),
       host: cfg.googleTv?.host || '',
       captureChannel: cfg.googleTv?.captureChannel || null,
+      deepLinks: cfg.googleTv?.deepLinks || {},
       apps: googleTv.listSupportedApps()
     }
   });
@@ -405,7 +406,15 @@ app.post('/api/streamer/launch', async (req, res) => {
   const host = req.body?.host || cfg.googleTv?.host || '';
   if (!host) return res.status(400).json({ ok: false, error: 'Google TV Streamer IP is not configured.' });
   try {
-    const result = await googleTv.launchApp(host, req.body?.appId, req.body?.url);
+    let targetUrl = String(req.body?.url || '').trim();
+    const network = String(req.body?.network || '').trim();
+    if (!targetUrl && network && cfg.googleTv?.deepLinks) {
+      const targetUpper = network.toUpperCase();
+      const matchedEntry = Object.entries(cfg.googleTv.deepLinks)
+        .find(([k, v]) => v && String(k).trim().toUpperCase() === targetUpper);
+      if (matchedEntry) targetUrl = String(matchedEntry[1]).trim();
+    }
+    const result = await googleTv.launchApp(host, req.body?.appId, targetUrl);
     res.json(result);
   } catch (err) {
     res.status(502).json({ ok: false, error: err.message });

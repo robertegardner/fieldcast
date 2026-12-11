@@ -18,7 +18,8 @@
 - **Homelab Media, Streaming Apps & Google TV Streamer Control**:
   - **Jellyfin Live TV**, **Plex Live TV / DVR**, **Direct HDHomeRun** (with built-in FFmpeg HLS/MP3 transcoding), **M3U**, and **Direct URL / Live Radio** with Audio-Only Storm Bypass mode.
   - **Smart Broadcast Network Mapping**: Auto-matches ~400 US affiliate callsigns + manual Network → Local Channel / Streaming App (`YouTube TV`, `Prime Video`, `ESPN Watch`, `Peacock`, `Paramount+`) mapping.
-  - **Google TV Streamer ADB Remote**: Built-in remote tab beneath the player (D-pad, nav, volume, media, wake/sleep, text input, quick app pills) + 1-click **HDMI Capture Channel (e.g. Channel 0)** auto-tuning.
+  - **Google TV Streamer ADB Remote & Deep-Link Tuning**: Built-in remote tab beneath the player, toggleable **on-player mini remote overlay** (even in floating PiP), 1-click **HDMI Capture Channel (e.g. Channel 0)** auto-tuning, and optional **per-network deep-link URLs** (e.g. `https://tv.youtube.com/watch/...`) to jump straight to live channels.
+  - **Mirror Browser Tab (`Mirror Tab`)**: Capture any open YouTube TV, Prime Video, or ESPN Chrome tab directly inside FieldCast's `<video>` player with full `-30s..+45s` audio/graphics sync, Audio-Only visualizer, and draggable PiP.
 - **Dual-Direction Sync Delay Engine (`-30s` to `+45s`)**:
   - **Delay Graphics (`+1s` to `+45s`)**: Time-shifts the ESPN feed via a ring buffer so a lagging HLS stream never gets spoiled.
   - **Delay Audio (`-30s` to `-1s`)**: Routes local audio through a Web Audio API `DelayNode` so a fast OTA/radio stream locks right onto the graphics.
@@ -86,19 +87,19 @@ FieldCast is reverse-proxy ready (`trust proxy` enabled, all stream/HLS/audio ro
 
 ## Chromebook Android App (APK)
 
-A signed, standalone ChromeOS-optimized Android APK is built at `dist/fieldcast-chromebook-v1.4.1.apk` (also downloadable from `https://fieldcast.<yourdomain>/downloads/fieldcast-chromebook.apk`).
+A signed, standalone ChromeOS-optimized Android APK is built at `dist/fieldcast-chromebook-v1.5.0.apk` (also downloadable from `https://fieldcast.<yourdomain>/downloads/fieldcast-chromebook.apk`).
 
 It runs **100% standalone** on your Chromebook using an embedded local ESPN (NFL, MLB, NCAAM, NCAAW, NBA) + Jellyfin/Plex/HDHomeRun/M3U proxy server — or open **Tuners & Lab → Chromebook App Engine** to point it at your FieldCast NPM/LAN URL (recommended for shared favorites, Google TV Streamer ADB control, and FFmpeg HDHomeRun transcoding). If you already saved favorites while in Standalone mode, click **★ Push Standalone Favorites → Server** right after switching to your remote URL!
 
 ### Installing on a Chromebook (ADB Sideload)
 
 1. On your Chromebook, open **Settings → Advanced → Developers → Linux development environment** and enable **Develop Android apps → Enable ADB debugging** (requires one reboot).
-2. Copy `dist/fieldcast-chromebook-v1.4.1.apk` into your Chromebook's **Linux files** folder.
+2. Copy `dist/fieldcast-chromebook-v1.5.0.apk` into your Chromebook's **Linux files** folder.
 3. Open the Chromebook **Terminal** app and run:
    ```bash
    sudo apt update && sudo apt install -y adb
    adb connect arc
-   adb -s emulator-5554 install -r fieldcast-chromebook-v1.4.1.apk
+   adb -s emulator-5554 install -r fieldcast-chromebook-v1.5.0.apk
    ```
    *(If `adb devices` shows a different target ID such as `100.115.92.2:5555`, pass that ID to `-s`.)*
 4. Launch **FieldCast** right from your Chromebook app launcher!

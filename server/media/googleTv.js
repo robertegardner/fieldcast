@@ -255,6 +255,33 @@ async function sendText(rawHost, rawText) {
   return { ok: true, target, text };
 }
 
+async function findInstalledPackage(target, packages) {
+  if (!packages || !packages.length) return '';
+  for (const pkg of packages) {
+    try {
+      const { stdout } = await runAdb(['-s', target, 'shell', 'pm', 'path', pkg], 4000);
+      if (stdout && stdout.includes('package:')) {
+        return pkg;
+      }
+    } catch {}
+  }
+  return packages[0];
+}
+
+function inferAppIdFromUrl(urlStr) {
+  const u = String(urlStr || '').toLowerCase();
+  if (u.includes('tv.youtube.com') || u.startsWith('yttv://')) return 'yttv';
+  if (u.includes('youtube.com') || u.includes('youtu.be')) return 'youtube';
+  if (u.includes('espn.com') || u.startsWith('sportscenter://') || u.startsWith('espn://')) return 'espn';
+  if (u.includes('amazon.com') || u.includes('primevideo.com') || u.startsWith('aiv://')) return 'prime';
+  if (u.includes('peacocktv.com') || u.startsWith('peacock://')) return 'peacock';
+  if (u.includes('paramountplus.com') || u.startsWith('pplus://')) return 'paramount';
+  if (u.includes('foxsports.com')) return 'foxsports';
+  if (u.includes('nbcsports.com')) return 'nbcsports';
+  if (u.includes('max.com') || u.includes('hbomax.com')) return 'max';
+  return '';
+}
+
 async function launchApp(rawHost, appId, customUrl = '') {
   const target = await ensureConnected(rawHost);
 
@@ -263,10 +290,45 @@ async function launchApp(rawHost, appId, customUrl = '') {
     await runAdb(['-s', target, 'shell', 'input', 'keyevent', 'KEYCODE_WAKEUP'], 3000);
   } catch {}
 
-  if (customUrl && /^https?:\/\//i.test(customUrl.trim())) {
-    const safeUrl = customUrl.trim().replace(/["'`$\\;|&<>()]/g, '');
+  const trimmedUrl = String(customUrl || '').trim();
+  if (trimmedUrl && /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmedUrl)) {
+    const safeUrl = trimmedUrl.replace(/["'`$\\;|&<>()\r\n]/g, '');
+    const inferredId = inferAppIdFromUrl(safeUrl) || String(appId || '').toLowerCase();
+    const inferredApp = TV_APPS[inferredId] || null;
+
+    // Prefer launching with explicit TV package (-p) to bypass Android TV browser chooser prompts
+    if (inferredApp) {
+      const chosenPkg = await findInstalledPackage(target, inferredApp.packages);
+      if (chosenPkg) {
+        try {
+          const { stdout } = await runAdb(
+            ['-s', target, 'shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', safeUrl, '-p', chosenPkg],
+            8000
+          );
+          if (!/Error:|unable to resolve/i.test(stdout)) {
+            return {
+              ok: true,
+              target,
+              deepLinked: true,
+              appId: inferredApp.id,
+              appName: inferredApp.name,
+              packageName: chosenPkg,
+              launched: safeUrl
+            };
+          }
+        } catch {}
+      }
+    }
+
     await runAdb(['-s', target, 'shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', safeUrl], 8000);
-    return { ok: true, target, launched: safeUrl };
+    return {
+      ok: true,
+      target,
+      deepLinked: true,
+      appId: inferredApp?.id || appId || '',
+      appName: inferredApp?.name || 'Deep Link',
+      launched: safeUrl
+    };
   }
 
   const app = TV_APPS[String(appId || '').toLowerCase()];
@@ -274,17 +336,7 @@ async function launchApp(rawHost, appId, customUrl = '') {
     throw new Error(`Unknown Google TV app '${appId}'.`);
   }
 
-  // Find which candidate package is actually installed on the Google TV Streamer
-  let chosenPkg = app.packages[0];
-  for (const pkg of app.packages) {
-    try {
-      const { stdout } = await runAdb(['-s', target, 'shell', 'pm', 'path', pkg], 4000);
-      if (stdout && stdout.includes('package:')) {
-        chosenPkg = pkg;
-        break;
-      }
-    } catch {}
-  }
+  const chosenPkg = await findInstalledPackage(target, app.packages);
 
   // Launch Leanback TV activity first, fallback to generic launcher
   try {

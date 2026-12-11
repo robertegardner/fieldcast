@@ -1604,6 +1604,107 @@ html, body {
   align-items: end;
 }
 
+.deeplink-grid {
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.deeplink-grid input {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.mini-btn.is-mirror {
+  background: rgba(34, 197, 94, 0.18);
+  border-color: rgba(34, 197, 94, 0.55);
+  color: #86efac;
+}
+
+/* On-Player Floating Mini Remote Overlay (Channel 0 / Google TV Streamer) */
+.player-remote-overlay {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  bottom: 42px;
+  z-index: 12;
+  width: 146px;
+  background: rgba(9, 13, 20, 0.86);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 8px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  overflow-y: auto;
+  transition: opacity 0.15s ease;
+}
+
+.overlay-remote-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #7dd3fc;
+}
+
+.overlay-close-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 11px;
+  line-height: 1;
+  padding: 1px 3px;
+}
+
+.overlay-close-btn:hover { color: #fff; }
+
+.overlay-dpad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 22px);
+  gap: 2px;
+}
+
+.overlay-dpad .remote-btn {
+  padding: 0;
+  font-size: 10px;
+  width: 100%;
+  height: 22px;
+}
+
+.overlay-nav-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+}
+
+.overlay-nav-row .remote-btn {
+  padding: 3px 2px;
+  font-size: 9.5px;
+}
+
+.overlay-apps-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.overlay-apps-row .remote-app-pill {
+  font-size: 9px;
+  padding: 2px 5px;
+  flex: 1 1 auto;
+  text-align: center;
+}
+
 /* ======================== PLAY BY PLAY ======================== */
 .pbp-panel {
   background: var(--bg-surface);

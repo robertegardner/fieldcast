@@ -25,7 +25,7 @@
         <div class="brand-text">
           <div class="brand-title-row">
             <h1 class="brand-title">FIELDCAST</h1>
-            <span class="version-pill" id="appVersionBadge" title="FieldCast version">v1.4.1</span>
+            <span class="version-pill" id="appVersionBadge" title="FieldCast version">v1.5.0</span>
           </div>
           <span class="brand-sub" id="weekLabel">NFL LIVE</span>
         </div>
@@ -264,6 +264,12 @@
                 <span class="media-active-badge hidden" id="mediaActiveBadge"></span>
               </div>
               <div class="media-header-actions">
+                <button class="mini-btn" id="mirrorTabBtn" title="Mirror a YouTube TV, Prime Video, or ESPN browser tab directly into this player">
+                  Mirror Tab
+                </button>
+                <button class="mini-btn hidden" id="toggleRemoteOverlayBtn" title="Toggle on-player Google TV Streamer mini remote">
+                  Remote
+                </button>
                 <button class="mini-btn" id="toggleAudioOnlyBtn" title="Switch between Video and Audio-Only Radio mode">
                   Audio Only
                 </button>
@@ -281,6 +287,9 @@
               <video id="mediaVideo" playsinline controls></video>
               <audio id="mediaAudio"></audio>
 
+              <!-- On-Player Google TV Streamer Mini Remote Overlay -->
+              <div class="player-remote-overlay hidden" id="playerRemoteOverlay" aria-label="Google TV Mini Remote"></div>
+
               <!-- Audio-Only Visualizer Overlay -->
               <div class="audio-visualizer-overlay hidden" id="audioVisualizerOverlay">
                 <div class="audio-station-info">
@@ -294,10 +303,11 @@
               <!-- Idle / Empty State -->
               <div class="media-empty-overlay" id="mediaEmptyOverlay">
                 <div class="empty-headline">Local Lab Broadcast Feed</div>
-                <p class="empty-desc">Fold in live TV video or audio-only commentary from your Jellyfin, Plex DVR, HDHomeRun, or radio stream.</p>
+                <p class="empty-desc">Watch Jellyfin, Plex DVR, Channel 0 Google TV Streamer, HDHomeRun, or mirror a Chrome streaming tab right inside this player.</p>
                 <div class="empty-actions">
-                  <button class="btn-primary-sm" id="emptyConfigureBtn">Connect Jellyfin / Plex</button>
-                  <button class="btn-ghost-sm" id="emptyDirectBtn">Paste Stream URL</button>
+                  <button class="btn-primary-sm" id="emptyConfigureBtn">Connect Tuners</button>
+                  <button class="btn-ghost-sm" id="emptyMirrorTabBtn" title="Mirror a YouTube TV / Prime / ESPN browser tab into this player">Mirror Tab</button>
+                  <button class="btn-ghost-sm" id="emptyDirectBtn">Paste URL</button>
                 </div>
               </div>
             </div>
@@ -479,7 +489,7 @@
         <div>
           <h2 id="settingsTitle">Homelab Media &amp; Tuner Connections</h2>
           <p class="modal-sub">Saved locally on the FieldCast server in <code>data/config.json</code>. Credentials stay server-side.</p>
-          <div class="settings-version-tag" id="settingsVersionInfo">FieldCast Web v1.4.1</div>
+          <div class="settings-version-tag" id="settingsVersionInfo">FieldCast Web v1.5.0</div>
         </div>
         <button class="icon-btn icon-only" id="closeSettingsBtn" aria-label="Close settings">✕</button>
       </div>
@@ -595,6 +605,14 @@
             </label>
           </div>
           <div class="conn-status" id="statusGoogleTv"></div>
+
+          <details class="pair-details" id="deepLinksDetails">
+            <summary>Optional: Direct Channel Deep-Link URLs (1-Click Live Channel Tuning)</summary>
+            <div class="pair-body">
+              <p class="modal-sub">Paste a direct live channel URL per network (for example, open a live channel on <code>tv.youtube.com/live</code> in Chrome and copy its <code>https://tv.youtube.com/watch/...</code> URL). When set, clicking a game's tune chip jumps straight to that channel on your Google TV Streamer instead of stopping at the app home screen.</p>
+              <div class="form-grid-2 deeplink-grid" id="googleTvDeepLinksGrid"></div>
+            </div>
+          </details>
 
           <details class="pair-details">
             <summary>Optional: Android 11+/14 Wireless Debugging Pairing</summary>

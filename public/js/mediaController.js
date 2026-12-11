@@ -100,6 +100,13 @@ window.MediaController = (function () {
   let waveRafId = null;
   let testToneInterval = null;
 
+  // Browser Tab Mirror (getDisplayMedia) + On-Player Mini Remote Overlay
+  let mirrorStream = null;
+  let mirrorAudioSourceNode = null;
+  let mirrorGainNode = null;
+  let mirrorMuted = false;
+  let remoteOverlayOpen = false;
+
   const els = {};
 
   function init({ onSyncChange, onChannelsUpdated, showToast }) {
@@ -113,6 +120,7 @@ window.MediaController = (function () {
     els.mediaViewport = document.getElementById('mediaViewport');
     els.video = document.getElementById('mediaVideo');
     els.audio = document.getElementById('mediaAudio');
+    els.playerRemoteOverlay = document.getElementById('playerRemoteOverlay');
     els.audioOverlay = document.getElementById('audioVisualizerOverlay');
     els.audioChannelName = document.getElementById('audioChannelName');
     els.audioChannelSub = document.getElementById('audioChannelSub');
@@ -121,6 +129,8 @@ window.MediaController = (function () {
     els.statusDot = document.getElementById('mediaStatusDot');
     els.activeBadge = document.getElementById('mediaActiveBadge');
 
+    els.mirrorTabBtn = document.getElementById('mirrorTabBtn');
+    els.toggleRemoteOverlayBtn = document.getElementById('toggleRemoteOverlayBtn');
     els.toggleAudioOnlyBtn = document.getElementById('toggleAudioOnlyBtn');
     els.togglePipBtn = document.getElementById('togglePipBtn');
     els.stopMediaBtn = document.getElementById('stopMediaBtn');
@@ -149,6 +159,7 @@ window.MediaController = (function () {
     els.googleTvSection = document.getElementById('googleTvSection');
     els.cfgGoogleTvHost = document.getElementById('cfgGoogleTvHost');
     els.cfgGoogleTvCaptureChannel = document.getElementById('cfgGoogleTvCaptureChannel');
+    els.googleTvDeepLinksGrid = document.getElementById('googleTvDeepLinksGrid');
     els.cfgGoogleTvPairPort = document.getElementById('cfgGoogleTvPairPort');
     els.cfgGoogleTvPairCode = document.getElementById('cfgGoogleTvPairCode');
     els.pairGoogleTvStatus = document.getElementById('pairGoogleTvStatus');
@@ -178,6 +189,7 @@ window.MediaController = (function () {
 
     // Empty state shortcuts
     document.getElementById('emptyConfigureBtn')?.addEventListener('click', openSettingsModal);
+    document.getElementById('emptyMirrorTabBtn')?.addEventListener('click', startTabMirror);
     document.getElementById('emptyDirectBtn')?.addEventListener('click', () => {
       switchSourceTab('direct');
       els.directInput?.focus();
@@ -201,9 +213,15 @@ window.MediaController = (function () {
     document.getElementById('testToneBtn')?.addEventListener('click', toggleTestSyncTone);
 
     // Media header buttons
+    els.mirrorTabBtn?.addEventListener('click', () => {
+      if (mirrorStream) stopPlayback();
+      else startTabMirror();
+    });
+    els.toggleRemoteOverlayBtn?.addEventListener('click', () => setPlayerRemoteOverlay(!remoteOverlayOpen));
+
     els.toggleAudioOnlyBtn.addEventListener('click', () => {
       setAudioOnlyMode(!audioOnlyMode);
-      if (currentChannel) {
+      if (currentChannel && !currentChannel.isMirror) {
         tuneChannel(currentChannel, audioOnlyMode ? 'audio' : 'video');
       }
     });
@@ -526,7 +544,133 @@ window.MediaController = (function () {
 
   window.addEventListener('pagehide', () => releaseServerSession(true));
 
+  function stopTabMirror() {
+    if (mirrorAudioSourceNode) {
+      try { mirrorAudioSourceNode.disconnect(); } catch {}
+      mirrorAudioSourceNode = null;
+    }
+    if (mirrorGainNode) {
+      try { mirrorGainNode.disconnect(); } catch {}
+      mirrorGainNode = null;
+    }
+    if (mirrorStream) {
+      try {
+        mirrorStream.getTracks().forEach(t => t.stop());
+      } catch {}
+      mirrorStream = null;
+    }
+    mirrorMuted = false;
+    if (els.video && els.video.srcObject) {
+      els.video.srcObject = null;
+      els.video.muted = false;
+    }
+    if (els.mirrorTabBtn) {
+      els.mirrorTabBtn.classList.remove('is-mirror');
+      els.mirrorTabBtn.textContent = 'Mirror Tab';
+    }
+  }
+
+  async function startTabMirror() {
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
+      toastCb('Mirror Tab requires Chrome over HTTPS (your NPM URL) or localhost. On Android APK, use Channel 0 + Google TV Streamer.');
+      return false;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: {
+          displaySurface: 'browser',
+          frameRate: { ideal: 60, max: 60 }
+        },
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false
+        },
+        preferCurrentTab: false,
+        selfBrowserSurface: 'exclude'
+      });
+
+      stopPlayback();
+      mirrorStream = stream;
+      mirrorMuted = false;
+
+      const videoTrack = stream.getVideoTracks()[0];
+      const audioTracks = stream.getAudioTracks();
+      const rawLabel = (videoTrack?.label || '').replace(/^web-contents-media-stream:.*$/i, '').trim();
+      const cleanName = rawLabel ? `Mirror · ${rawLabel.slice(0, 26)}` : 'Mirrored Browser Tab';
+
+      setAudioOnlyMode(false);
+      els.emptyOverlay.classList.add('hidden');
+      els.statusDot.className = 'media-status-dot playing';
+      els.activeBadge.textContent = cleanName;
+      els.activeBadge.classList.remove('hidden');
+      els.audioChannelName.textContent = cleanName;
+      els.audioChannelSub.textContent = audioTracks.length
+        ? 'Tab Mirror · Live Video + Synced Audio'
+        : 'Tab Mirror · Video Only (check "Share tab audio" next time for audio sync)';
+
+      els.video.srcObject = stream;
+
+      if (audioTracks.length) {
+        ensureWebAudioGraph(null);
+        if (audioCtx && delayNode) {
+          try {
+            const audioOnlyStream = new MediaStream(audioTracks);
+            mirrorAudioSourceNode = audioCtx.createMediaStreamSource(audioOnlyStream);
+            mirrorGainNode = audioCtx.createGain();
+            mirrorGainNode.gain.value = 1.0;
+            mirrorAudioSourceNode.connect(mirrorGainNode);
+            mirrorGainNode.connect(delayNode);
+            // Mute <video> so audio plays solely through DelayNode (prevents echo)
+            els.video.muted = true;
+          } catch (err) {
+            console.warn('[MediaController] Mirror Web Audio routing fallback:', err.message);
+            els.video.muted = false;
+          }
+        } else {
+          els.video.muted = false;
+        }
+      } else {
+        els.video.muted = true;
+      }
+
+      if (videoTrack) {
+        videoTrack.addEventListener('ended', () => {
+          if (mirrorStream === stream) {
+            stopPlayback();
+            toastCb('Stopped mirroring browser tab.');
+          }
+        });
+      }
+
+      await els.video.play().catch(() => {});
+
+      currentChannel = {
+        id: 'mirror-tab',
+        source: 'mirror',
+        name: cleanName,
+        isMirror: true
+      };
+      if (els.mirrorTabBtn) {
+        els.mirrorTabBtn.classList.add('is-mirror');
+        els.mirrorTabBtn.textContent = 'Stop Mirror';
+      }
+      renderChannelPicker();
+      toastCb(audioTracks.length
+        ? 'Mirroring tab with synced audio inside FieldCast! Use +/- Sync Slider & Pop Out anytime.'
+        : 'Mirroring tab video! Tip: check "Share tab audio" in Chrome picker to also sync audio.');
+      return true;
+    } catch (err) {
+      if (err && (err.name === 'NotAllowedError' || err.name === 'AbortError')) {
+        return false;
+      }
+      toastCb(`Mirror Tab failed: ${err.message}`);
+      return false;
+    }
+  }
+
   function stopPlayback() {
+    stopTabMirror();
     releaseServerSession(false);
     if (hlsInstance) {
       hlsInstance.destroy();
@@ -546,7 +690,7 @@ window.MediaController = (function () {
       els.emptyOverlay.classList.remove('hidden');
     } else {
       els.audioChannelName.textContent = 'No Stream Active';
-      els.audioChannelSub.textContent = 'Select a channel or paste a live audio URL';
+      els.audioChannelSub.textContent = 'Select a channel, mirror a tab, or paste a live audio URL';
     }
     renderChannelPicker();
   }
@@ -823,15 +967,82 @@ window.MediaController = (function () {
     return true;
   }
 
-  async function launchOnStreamer(appId, autoTuneCapture = true, requestedMode = null) {
+  function updateRemoteOverlayButton() {
+    if (!els.toggleRemoteOverlayBtn) return;
+    const show = Boolean(googleTvMeta.configured);
+    els.toggleRemoteOverlayBtn.classList.toggle('hidden', !show);
+    els.toggleRemoteOverlayBtn.classList.toggle('active', remoteOverlayOpen);
+    if (!show && remoteOverlayOpen) {
+      setPlayerRemoteOverlay(false);
+    }
+  }
+
+  function setPlayerRemoteOverlay(open) {
+    remoteOverlayOpen = Boolean(open && googleTvMeta.configured);
+    if (els.toggleRemoteOverlayBtn) {
+      els.toggleRemoteOverlayBtn.classList.toggle('active', remoteOverlayOpen);
+    }
+    if (!els.playerRemoteOverlay) return;
+    els.playerRemoteOverlay.classList.toggle('hidden', !remoteOverlayOpen);
+    if (remoteOverlayOpen) {
+      renderPlayerRemoteOverlay();
+    }
+  }
+
+  function renderPlayerRemoteOverlay() {
+    if (!els.playerRemoteOverlay || !googleTvMeta.configured) return;
+    const quickApps = [
+      { id: 'yttv', label: 'YTTV' },
+      { id: 'espn', label: 'ESPN' },
+      { id: 'prime', label: 'Prime' },
+      { id: 'peacock', label: 'Peacock' },
+      { id: 'max', label: 'Max' }
+    ];
+    els.playerRemoteOverlay.innerHTML = `
+      <div class="overlay-remote-head">
+        <span>GTV REMOTE</span>
+        <button class="overlay-close-btn" id="closeOverlayRemoteBtn" title="Hide remote">✕</button>
+      </div>
+      <div class="overlay-dpad">
+        <span></span>
+        <button class="remote-btn" data-ov-key="up" title="Up">▲</button>
+        <span></span>
+        <button class="remote-btn" data-ov-key="left" title="Left">◀</button>
+        <button class="remote-btn dpad-ok" data-ov-key="ok" title="OK">OK</button>
+        <button class="remote-btn" data-ov-key="right" title="Right">▶</button>
+        <span></span>
+        <button class="remote-btn" data-ov-key="down" title="Down">▼</button>
+        <span></span>
+      </div>
+      <div class="overlay-nav-row">
+        <button class="remote-btn" data-ov-key="back" title="Back">←</button>
+        <button class="remote-btn" data-ov-key="home" title="Home">⌂</button>
+        <button class="remote-btn" data-ov-key="play_pause" title="Play/Pause">⏯</button>
+      </div>
+      <div class="overlay-apps-row">
+        ${quickApps.map(a => `<button class="remote-app-pill" data-ov-app="${a.id}" title="Launch ${a.label}">${a.label}</button>`).join('')}
+      </div>
+    `;
+    document.getElementById('closeOverlayRemoteBtn')?.addEventListener('click', () => setPlayerRemoteOverlay(false));
+    els.playerRemoteOverlay.querySelectorAll('[data-ov-key]').forEach(btn => {
+      btn.addEventListener('click', () => sendStreamerKey(btn.dataset.ovKey, btn));
+    });
+    els.playerRemoteOverlay.querySelectorAll('[data-ov-app]').forEach(btn => {
+      btn.addEventListener('click', () => launchOnStreamer(btn.dataset.ovApp, true));
+    });
+  }
+
+  async function launchOnStreamer(appId, autoTuneCapture = true, requestedMode = null, opts = {}) {
     if (!googleTvMeta.configured) {
       openSettingsModal({ focusGoogleTv: true });
       toastCb('Enter your Google TV Streamer IP address in Tuners & Lab first.');
       return false;
     }
 
+    const network = String(opts.network || '').trim();
+    const customUrl = String(opts.url || '').trim();
     const app = getGoogleTvApps().find(a => a.id === appId);
-    const appName = app ? app.name : appId;
+    const appName = app ? app.name : (appId || network || 'Google TV');
 
     // Immediately tune Capture Channel (e.g. Ch 0) so the user watches the app open live
     if (autoTuneCapture && googleTvMeta.captureChannel?.channelId) {
@@ -844,18 +1055,27 @@ window.MediaController = (function () {
       }
     }
 
-    toastCb(`Launching ${appName} on Google TV Streamer...`);
+    // If popped out in floating PiP, open the mini remote overlay right on the video
+    if (isPip) {
+      setPlayerRemoteOverlay(true);
+    }
+
+    toastCb(customUrl
+      ? 'Opening deep-link URL on Google TV Streamer...'
+      : `Launching ${network ? `${network} (${appName})` : appName} on Google TV Streamer...`);
     try {
       const res = await fetch('/api/streamer/launch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ appId })
+        body: JSON.stringify({ appId, network, url: customUrl })
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
         throw new Error(data.error || `Launch failed (HTTP ${res.status})`);
       }
-      toastCb(`Launched ${data.appName || appName} on Google TV Streamer`);
+      toastCb(data.deepLinked
+        ? `⚡ Direct-tuned ${network || data.appName || appName} on Google TV Streamer`
+        : `Launched ${data.appName || appName} on Google TV Streamer`);
       return true;
     } catch (err) {
       toastCb(`Streamer error: ${err.message}`);
@@ -890,6 +1110,12 @@ window.MediaController = (function () {
     const input = document.getElementById('streamerTextInput');
     const text = (input?.value || '').trim();
     if (!text) return;
+    // If user pasted a URL and pressed Enter, launch it as a deep-link automatically
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
+      const ok = await launchOnStreamer('', true, null, { url: text });
+      if (ok && input) input.value = '';
+      return;
+    }
     try {
       const res = await fetch('/api/streamer/text', {
         method: 'POST',
@@ -978,7 +1204,8 @@ window.MediaController = (function () {
       };
       networkBindings = data.networkBindings || {};
       streamingFallback = data.streamingFallback || 'smart';
-      googleTvMeta = data.googleTv || { configured: false, adbAvailable: false, host: '', captureChannel: null, apps: [] };
+      googleTvMeta = data.googleTv || { configured: false, adbAvailable: false, host: '', captureChannel: null, deepLinks: {}, apps: [] };
+      updateRemoteOverlayButton();
 
       // Auto-select first configured tab with channels if default Jellyfin is empty
       if (activeSourceTab === 'jellyfin' && !sourceMeta.jellyfin?.configured) {
@@ -1037,7 +1264,7 @@ window.MediaController = (function () {
     if (match) {
       if (match.isGoogleTv || match.source === 'gtv') {
         switchSourceTab('streamer');
-        launchOnStreamer(match.appId || match.id, true, mode);
+        launchOnStreamer(match.appId || match.id, true, mode, { network: match.networkLabel || '' });
         return true;
       }
       if (match.isExternal || match.source === 'stream') {
@@ -1109,6 +1336,7 @@ window.MediaController = (function () {
         </div>
         <div class="remote-top-actions">
           <button class="ch-btn" id="remoteWatchCaptureBtn" title="Tune HDMI capture channel in FieldCast player">${escapeHtml(capBtnText)}</button>
+          <button class="ch-btn" id="remoteOverlayInlineBtn" title="Toggle mini remote overlay on top of the video player">Overlay</button>
           <button class="ch-btn" id="remoteSettingsBtn" title="Google TV Streamer settings">⚙</button>
         </div>
       </div>
@@ -1152,12 +1380,13 @@ window.MediaController = (function () {
       </div>
 
       <div class="remote-text-row">
-        <input type="text" id="streamerTextInput" placeholder="Type text / search on Google TV..." />
-        <button class="ch-btn" id="streamerSendTextBtn">Send</button>
+        <input type="text" id="streamerTextInput" placeholder="Type search text OR paste deep-link URL..." />
+        <button class="ch-btn" id="streamerSendTextBtn" title="Send text or open deep-link URL on Google TV">Send</button>
       </div>
     `;
 
     document.getElementById('remoteWatchCaptureBtn')?.addEventListener('click', () => tuneCaptureChannel());
+    document.getElementById('remoteOverlayInlineBtn')?.addEventListener('click', () => setPlayerRemoteOverlay(!remoteOverlayOpen));
     document.getElementById('remoteSettingsBtn')?.addEventListener('click', () => openSettingsModal({ focusGoogleTv: true }));
 
     els.streamerRemotePane.querySelectorAll('[data-gtv-app]').forEach(btn => {
@@ -1393,6 +1622,21 @@ window.MediaController = (function () {
     els.cfgGoogleTvCaptureChannel.innerHTML = opts.join('');
   }
 
+  function renderDeepLinksForm(savedDeepLinks = {}) {
+    if (!els.googleTvDeepLinksGrid) return;
+    const links = savedDeepLinks || {};
+    els.googleTvDeepLinksGrid.innerHTML = BINDABLE_NETWORKS.map(net => {
+      const entry = Object.entries(links).find(([k]) => canonicalNetworkName(k) === canonicalNetworkName(net));
+      const val = entry ? String(entry[1] || '') : '';
+      return `
+        <label class="field-label">
+          <span>${escapeHtml(net)}</span>
+          <input type="url" data-deeplink-net="${escapeHtml(net)}" value="${escapeHtml(val)}" placeholder="https://tv.youtube.com/watch/..." />
+        </label>
+      `;
+    }).join('');
+  }
+
   function renderNetworkBindingsForm(savedBindings = {}, focusNetwork = '') {
     if (!els.networkBindingsGrid) return;
     const all = getAllChannels();
@@ -1479,12 +1723,14 @@ window.MediaController = (function () {
       els.cfgM3uUrl.value = cfg.m3u?.url || '';
       if (els.cfgGoogleTvHost) els.cfgGoogleTvHost.value = cfg.googleTv?.host || '';
       renderCaptureChannelSelect(cfg.googleTv?.captureChannel || googleTvMeta.captureChannel || null);
+      renderDeepLinksForm(cfg.googleTv?.deepLinks || googleTvMeta.deepLinks || {});
       networkBindings = cfg.networkBindings || networkBindings || {};
       streamingFallback = cfg.streamingFallback || streamingFallback || 'smart';
       if (els.cfgStreamingFallback) els.cfgStreamingFallback.value = streamingFallback;
       renderNetworkBindingsForm(networkBindings, focusNetwork);
     } catch {
       renderCaptureChannelSelect(googleTvMeta.captureChannel || null);
+      renderDeepLinksForm(googleTvMeta.deepLinks || {});
       if (els.cfgStreamingFallback) els.cfgStreamingFallback.value = streamingFallback;
       renderNetworkBindingsForm(networkBindings, focusNetwork);
     }
@@ -1545,6 +1791,13 @@ window.MediaController = (function () {
         : { source: src, channelId: chId, number: '', name: '' };
     }
 
+    const deepLinks = {};
+    if (els.googleTvDeepLinksGrid) {
+      els.googleTvDeepLinksGrid.querySelectorAll('input[data-deeplink-net]').forEach(inp => {
+        deepLinks[inp.dataset.deeplinkNet] = inp.value.trim();
+      });
+    }
+
     return {
       jellyfin: {
         url: els.cfgJellyfinUrl.value.trim(),
@@ -1563,7 +1816,8 @@ window.MediaController = (function () {
       },
       googleTv: {
         host: els.cfgGoogleTvHost ? els.cfgGoogleTvHost.value.trim() : (googleTvMeta.host || ''),
-        captureChannel
+        captureChannel,
+        ...(els.googleTvDeepLinksGrid ? { deepLinks } : {})
       },
       streamingFallback: els.cfgStreamingFallback ? els.cfgStreamingFallback.value : streamingFallback,
       ...(Object.keys(bindingsPayload).length ? { networkBindings: bindingsPayload } : {})
@@ -1634,6 +1888,12 @@ window.MediaController = (function () {
   }
 
   function toggleMute() {
+    if (mirrorStream && mirrorGainNode) {
+      mirrorMuted = !mirrorMuted;
+      mirrorGainNode.gain.value = mirrorMuted ? 0 : 1;
+      toastCb(mirrorMuted ? 'Mirrored tab audio muted' : 'Mirrored tab audio unmuted');
+      return;
+    }
     const activeEl = audioOnlyMode && els.audio.src ? els.audio : els.video;
     activeEl.muted = !activeEl.muted;
     toastCb(activeEl.muted ? 'Local audio muted' : 'Local audio unmuted');
@@ -1657,6 +1917,8 @@ window.MediaController = (function () {
     tuneMatchingChannel,
     launchOnStreamer,
     tuneCaptureChannel,
+    startTabMirror,
+    setPlayerRemoteOverlay,
     setPipMode,
     toggleMute,
     openSettingsModal

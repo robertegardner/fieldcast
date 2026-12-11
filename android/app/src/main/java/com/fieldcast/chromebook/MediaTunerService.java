@@ -145,6 +145,9 @@ public class MediaTunerService {
             if (gIn.has("captureChannel")) {
                 gCur.put("captureChannel", gIn.isNull("captureChannel") ? JSONObject.NULL : gIn.optJSONObject("captureChannel"));
             }
+            if (gIn.has("deepLinks") && gIn.optJSONObject("deepLinks") != null) {
+                gCur.put("deepLinks", gIn.getJSONObject("deepLinks"));
+            }
             cur.put("googleTv", gCur);
         }
         if (partial.has("favorites") && partial.optJSONObject("favorites") != null) {
