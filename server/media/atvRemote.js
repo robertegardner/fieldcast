@@ -69,13 +69,14 @@ const APP_LINKS = {
   mlbtv: { name: 'MLB.TV', url: 'mlbatbat://' },
   prime: { name: 'Prime Video', url: 'https://app.primevideo.com' },
   espn: { name: 'ESPN', url: 'sportscenter://' },
+  netflix: { name: 'Netflix', url: 'https://www.netflix.com' },
+  appletv: { name: 'Apple TV+', url: 'https://tv.apple.com' },
   peacock: { name: 'Peacock', url: 'https://www.peacocktv.com/deeplink' },
   paramount: { name: 'Paramount+', url: 'https://www.paramountplus.com/' },
   fox: { name: 'FOX Sports', url: 'foxsports://live' },
   foxsports: { name: 'FOX Sports', url: 'foxsports://live' },
   nbcsports: { name: 'NBC Sports', url: 'https://www.nbcsports.com/live' },
   max: { name: 'Max', url: 'https://play.max.com/sports' },
-  netflix: { name: 'Netflix', url: 'https://www.netflix.com' },
   youtube: { name: 'YouTube', url: 'https://www.youtube.com' }
 };
 

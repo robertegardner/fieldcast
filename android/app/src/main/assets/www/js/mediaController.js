@@ -30,23 +30,28 @@ window.MediaController = (function () {
   let onChannelsUpdatedCb = () => {};
   let toastCb = () => {};
 
+  let streamerAppsStatus = null; // Map<appId, { installed, installedPackage, playStoreId }>
+  let streamerAppsChecking = false;
+
   const BINDABLE_NETWORKS = [
     'NBC', 'CBS', 'FOX', 'ABC', 'ESPN', 'ESPN2', 'ESPNU', 'ESPN+',
-    'Prime Video', 'Peacock', 'Paramount+', 'FS1', 'NFL Network',
-    'MLB.TV', 'MLB Network', 'NBA TV', 'TNT', 'TBS', 'TruTV', 'CW',
-    'CBSSN', 'BTN', 'SECN', 'ACCN'
+    'Netflix', 'Prime Video', 'Peacock', 'Paramount+', 'Apple TV+',
+    'FS1', 'NFL Network', 'MLB.TV', 'MLB Network', 'NBA TV',
+    'TNT', 'TBS', 'TruTV', 'CW', 'CBSSN', 'BTN', 'SECN', 'ACCN'
   ];
 
   const GOOGLE_TV_APPS = [
     { id: 'yttv', name: 'YouTube TV' },
     { id: 'mlbtv', name: 'MLB.TV' },
-    { id: 'prime', name: 'Prime Video' },
     { id: 'espn', name: 'ESPN' },
+    { id: 'netflix', name: 'Netflix' },
+    { id: 'prime', name: 'Prime Video' },
     { id: 'peacock', name: 'Peacock' },
     { id: 'paramount', name: 'Paramount+' },
+    { id: 'max', name: 'Max' },
+    { id: 'appletv', name: 'Apple TV+' },
     { id: 'foxsports', name: 'FOX Sports' },
     { id: 'nbcsports', name: 'NBC Sports' },
-    { id: 'max', name: 'Max' },
     { id: 'youtube', name: 'YouTube' }
   ];
 
@@ -69,6 +74,12 @@ window.MediaController = (function () {
       webUrl: 'https://www.espn.com/watch/',
       androidPackage: 'com.espn.score_center'
     },
+    netflix: {
+      id: 'netflix',
+      name: 'Netflix',
+      webUrl: 'https://www.netflix.com/',
+      androidPackage: 'com.netflix.mediaclient'
+    },
     prime: {
       id: 'prime',
       name: 'Prime Video',
@@ -87,17 +98,23 @@ window.MediaController = (function () {
       webUrl: 'https://www.paramountplus.com/live-tv/',
       androidPackage: 'com.cbs.app'
     },
+    appletv: {
+      id: 'appletv',
+      name: 'Apple TV+',
+      webUrl: 'https://tv.apple.com/',
+      androidPackage: 'com.apple.atve.androidtv.appletv'
+    },
     foxsports: {
       id: 'foxsports',
       name: 'FOX Sports',
       webUrl: 'https://www.foxsports.com/live',
-      androidPackage: 'com.foxsports.videogo'
+      androidPackage: 'com.foxsports.android'
     },
     nbcsports: {
       id: 'nbcsports',
       name: 'NBC Sports',
       webUrl: 'https://www.nbcsports.com/live',
-      androidPackage: 'com.nbcsports.apps.nbcsports'
+      androidPackage: 'com.nbcsports.apps.tv'
     }
   };
 
@@ -845,6 +862,8 @@ window.MediaController = (function () {
     if (!s) return '';
     if (s === 'NFL NET' || s === 'NFLN' || s === 'NFL NETWORK') return 'NFL NETWORK';
     if (s === 'PRIME' || s === 'AMAZON' || s === 'AMAZON PRIME' || s === 'PRIME VIDEO') return 'PRIME VIDEO';
+    if (s === 'NETFLIX') return 'NETFLIX';
+    if (s === 'APPLE TV' || s === 'APPLE TV+' || s === 'APPLETV' || s === 'APPLETV+') return 'APPLE TV+';
     if (s === 'PEACOCK') return 'PEACOCK';
     if (s === 'PARAMOUNT+' || s === 'PARAMOUNT PLUS') return 'PARAMOUNT+';
     if (s === 'NBC SPORTS' || s === 'NBCSN') return 'NBC';
@@ -920,6 +939,8 @@ window.MediaController = (function () {
 
     for (const net of nets) {
       if (net === 'MLB.TV') return makeTarget('mlbtv', net);
+      if (net === 'NETFLIX') return makeTarget('netflix', net);
+      if (net === 'APPLE TV+') return makeTarget('appletv', net);
       if (net === 'PRIME VIDEO') return makeTarget('prime', net);
       if (net === 'PEACOCK') return makeTarget('peacock', net);
       if (net === 'PARAMOUNT+') return makeTarget('paramount', net);
@@ -1023,10 +1044,10 @@ window.MediaController = (function () {
     if (!els.playerRemoteOverlay || !googleTvMeta.configured) return;
     const quickApps = [
       { id: 'yttv', label: 'YTTV' },
-      { id: 'mlbtv', label: 'MLB.TV' },
       { id: 'espn', label: 'ESPN' },
+      { id: 'mlbtv', label: 'MLB.TV' },
+      { id: 'netflix', label: 'Netflix' },
       { id: 'prime', label: 'Prime' },
-      { id: 'peacock', label: 'Peacock' },
       { id: 'max', label: 'Max' }
     ];
     const hasMlbDirect = Boolean(currentGameContext?.sport === 'mlb' && currentGameContext?.mlbTv);
@@ -1957,6 +1978,15 @@ window.MediaController = (function () {
       `
       : '';
 
+    const appsWithStatus = apps.map(a => {
+      const st = streamerAppsStatus ? streamerAppsStatus.get(a.id) : null;
+      return { ...a, status: st };
+    });
+    const missingApps = appsWithStatus.filter(a => a.status && !a.status.installed);
+    const missingNoteHtml = missingApps.length
+      ? `<div class="remote-missing-note">Missing on Streamer: <strong>${missingApps.map(a => escapeHtml(a.name)).join(', ')}</strong> — click any amber <strong>+ Install</strong> pill to open it in Google Play Store on your Streamer, then press <strong>OK</strong> once.</div>`
+      : '';
+
     els.streamerRemotePane.innerHTML = `
       <div class="remote-top-bar">
         <div class="remote-host-meta" title="Google TV Target: ${escapeHtml(googleTvMeta.host)} (${escapeHtml(modeTag)})">
@@ -1965,6 +1995,7 @@ window.MediaController = (function () {
         </div>
         <div class="remote-top-actions">
           <button class="ch-btn" id="remoteWatchCaptureBtn" title="Tune HDMI capture channel in FieldCast player">${escapeHtml(capBtnText)}</button>
+          <button class="ch-btn" id="remoteCheckAppsBtn" title="Scan Streamer for installed vs missing sports streaming apps (via ADB)">${streamerAppsChecking ? 'Scanning…' : 'Check Apps'}</button>
           <button class="ch-btn" id="remoteOverlayInlineBtn" title="Toggle mini remote overlay on top of the video player">Overlay</button>
           <button class="ch-btn" id="remoteSettingsBtn" title="Google TV Streamer settings">⚙</button>
         </div>
@@ -1974,8 +2005,19 @@ window.MediaController = (function () {
 
       ${liveChannelsHtml}
 
+      ${missingNoteHtml}
+
       <div class="remote-apps-row">
-        ${apps.map(a => `<button class="remote-app-pill" data-gtv-app="${escapeHtml(a.id)}" title="Launch ${escapeHtml(a.name)} on Google TV Streamer">${escapeHtml(a.name)}</button>`).join('')}
+        ${appsWithStatus.map(a => {
+          const isMissing = Boolean(a.status && !a.status.installed);
+          const isInstalled = Boolean(a.status && a.status.installed);
+          const cls = isMissing ? 'is-missing' : (isInstalled ? 'is-installed' : '');
+          const label = isMissing ? `+ Install ${a.name}` : a.name;
+          const title = isMissing
+            ? `${a.name} is not installed on Streamer — click to open Google Play Store install page`
+            : `Launch ${a.name} on Google TV Streamer`;
+          return `<button class="remote-app-pill ${cls}" data-gtv-app="${escapeHtml(a.id)}" data-gtv-missing="${isMissing ? '1' : '0'}" title="${escapeHtml(title)}">${escapeHtml(label)}</button>`;
+        }).join('')}
       </div>
 
       <div class="remote-controls-grid">
@@ -2019,6 +2061,7 @@ window.MediaController = (function () {
     `;
 
     document.getElementById('remoteWatchCaptureBtn')?.addEventListener('click', () => tuneCaptureChannel());
+    document.getElementById('remoteCheckAppsBtn')?.addEventListener('click', () => checkStreamerAppsStatus(true));
     document.getElementById('remoteOverlayInlineBtn')?.addEventListener('click', () => setPlayerRemoteOverlay(!remoteOverlayOpen));
     document.getElementById('remoteSettingsBtn')?.addEventListener('click', () => openSettingsModal({ focusGoogleTv: true }));
 
@@ -2043,6 +2086,10 @@ window.MediaController = (function () {
     els.streamerRemotePane.querySelectorAll('[data-gtv-app]').forEach(btn => {
       btn.addEventListener('click', () => {
         const appId = btn.dataset.gtvApp;
+        if (btn.dataset.gtvMissing === '1') {
+          installStreamerApp(appId);
+          return;
+        }
         if (appId === 'mlbtv' && mlbGame?.mlbTv?.liveUrl) {
           launchMlbTvFeed(mlbGame);
         } else if (appId === 'espn' && espnGame?.espnWatch?.tvUrl) {
@@ -2064,6 +2111,64 @@ window.MediaController = (function () {
         sendStreamerText();
       }
     });
+  }
+
+  async function checkStreamerAppsStatus(showFeedback = false) {
+    if (!googleTvMeta.configured || streamerAppsChecking) return;
+    streamerAppsChecking = true;
+    renderStreamerRemote();
+    try {
+      const res = await fetch('/api/streamer/apps-status');
+      const data = await readJsonSafe(res);
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Could not scan installed apps (requires ADB connection)');
+      }
+      const map = new Map();
+      for (const app of (data.apps || [])) {
+        map.set(app.id, app);
+      }
+      streamerAppsStatus = map;
+      if (showFeedback) {
+        const missing = (data.apps || []).filter(a => !a.installed).map(a => a.name);
+        toastCb(missing.length
+          ? `${data.installedCount} apps installed · Missing: ${missing.join(', ')} (click amber pills to install)`
+          : `All ${data.installedCount} sports streaming apps are installed on your Streamer!`
+        );
+      }
+    } catch (err) {
+      if (showFeedback) {
+        toastCb(`Check Apps failed: ${err.message}`);
+      }
+    } finally {
+      streamerAppsChecking = false;
+      renderStreamerRemote();
+    }
+  }
+
+  async function installStreamerApp(appId) {
+    if (!googleTvMeta.configured) return false;
+    if (googleTvMeta.captureChannel?.channelId) {
+      tuneCaptureChannel();
+    }
+    const app = getGoogleTvApps().find(a => a.id === appId);
+    const label = app ? app.name : appId;
+    toastCb(`Opening ${label} in Google Play Store on Streamer — press OK once to install...`);
+    try {
+      const res = await fetch('/api/streamer/install-app', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ appId })
+      });
+      const data = await readJsonSafe(res);
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Failed opening Play Store');
+      }
+      toastCb(`Opened ${data.appName || label} in Google Play Store — press OK to install, then click Check Apps.`);
+      return true;
+    } catch (err) {
+      toastCb(`Install error: ${err.message}`);
+      return false;
+    }
   }
 
   function renderChannelPicker() {

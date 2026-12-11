@@ -33,7 +33,7 @@ if (fs.existsSync(envPath)) {
 }
 
 const pkg = require('../package.json');
-const APP_VERSION = pkg.version || '1.7.2';
+const APP_VERSION = pkg.version || '1.8.0';
 
 const app = express();
 app.set('trust proxy', true);
@@ -575,6 +575,39 @@ app.post('/api/streamer/unlock-deeplinks', async (req, res) => {
   try {
     const result = await googleTv.unlockAndroid14DeepLinks(host, googleTvOpts(cfg));
     res.json(result);
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err.message });
+  }
+});
+
+app.get('/api/streamer/apps-status', async (req, res) => {
+  const cfg = loadConfig();
+  const host = req.query?.host || cfg.googleTv?.host || '';
+  if (!host) return res.status(400).json({ ok: false, error: 'Google TV Streamer IP is not configured.' });
+  try {
+    const result = await googleTv.getAppsStatus(host, googleTvOpts(cfg));
+    res.json(result);
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/streamer/install-app', async (req, res) => {
+  const cfg = loadConfig();
+  const host = req.body?.host || cfg.googleTv?.host || '';
+  const mode = getStreamerMode(cfg, req.body?.mode);
+  const appId = String(req.body?.appId || '').trim().toLowerCase();
+  if (!host) return res.status(400).json({ ok: false, error: 'Google TV Streamer IP is not configured.' });
+  const appDef = googleTv.TV_APPS[appId];
+  if (!appDef || !appDef.playStoreId) {
+    return res.status(400).json({ ok: false, error: `Unknown app '${appId}'.` });
+  }
+  try {
+    const marketUrl = `market://details?id=${appDef.playStoreId}`;
+    const result = mode === 'atv'
+      ? await atvRemote.launchApp(host, appId, marketUrl)
+      : await googleTv.openPlayStoreForApp(host, appId, googleTvOpts(cfg));
+    res.json({ ...result, appId: appDef.id, appName: appDef.name, playStoreId: appDef.playStoreId });
   } catch (err) {
     res.status(502).json({ ok: false, error: err.message });
   }

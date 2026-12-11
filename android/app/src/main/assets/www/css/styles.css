@@ -2956,6 +2956,40 @@ body.layout-tv.tv-idle .topbar {
   padding: 4px 8px;
 }
 
+.remote-app-pill.is-installed::before {
+  content: '';
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #4ade80;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
+.remote-app-pill.is-missing {
+  border-style: dashed;
+  border-color: rgba(251, 191, 36, 0.7);
+  background: rgba(180, 83, 9, 0.24);
+  color: #fde68a;
+}
+
+.remote-app-pill.is-missing:hover {
+  background: rgba(217, 119, 6, 0.42);
+  border-color: #fbbf24;
+  color: #fff;
+}
+
+.remote-missing-note {
+  font-size: 11px;
+  color: #fde68a;
+  background: rgba(180, 83, 9, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.32);
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+  margin-bottom: 6px;
+}
+
 /* ======================== RESPONSIVE ======================== */
 @media (max-width: 1120px) {
   .gamecast-view {

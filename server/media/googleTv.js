@@ -50,51 +50,73 @@ const TV_APPS = {
   yttv: {
     id: 'yttv',
     name: 'YouTube TV',
+    playStoreId: 'com.google.android.youtube.tvunplugged',
     packages: ['com.google.android.youtube.tvunplugged', 'com.google.android.apps.youtube.unplugged']
   },
   mlbtv: {
     id: 'mlbtv',
     name: 'MLB.TV',
+    playStoreId: 'com.bamnetworks.mobile.android.gameday.atbat',
     packages: ['com.bamnetworks.mobile.android.gameday.atbat']
-  },
-  prime: {
-    id: 'prime',
-    name: 'Prime Video',
-    packages: ['com.amazon.amazonvideo.livingroom', 'com.amazon.avod.thirdpartyclient']
   },
   espn: {
     id: 'espn',
     name: 'ESPN',
+    playStoreId: 'com.espn.score_center',
     packages: ['com.espn.score_center', 'com.espn.gtv']
+  },
+  netflix: {
+    id: 'netflix',
+    name: 'Netflix',
+    playStoreId: 'com.netflix.ninja',
+    packages: ['com.netflix.ninja', 'com.netflix.mediaclient']
+  },
+  prime: {
+    id: 'prime',
+    name: 'Prime Video',
+    playStoreId: 'com.amazon.amazonvideo.livingroom',
+    packages: ['com.amazon.amazonvideo.livingroom', 'com.amazon.avod.thirdpartyclient']
   },
   peacock: {
     id: 'peacock',
     name: 'Peacock',
+    playStoreId: 'com.peacocktv.peacockandroid',
     packages: ['com.peacocktv.peacockandroid', 'com.peacock.peacockfiretv']
   },
   paramount: {
     id: 'paramount',
     name: 'Paramount+',
+    playStoreId: 'com.cbs.ott',
     packages: ['com.cbs.ott', 'com.cbs.app']
-  },
-  foxsports: {
-    id: 'foxsports',
-    name: 'FOX Sports',
-    packages: ['com.foxsports.videogo', 'com.fox.now']
-  },
-  nbcsports: {
-    id: 'nbcsports',
-    name: 'NBC Sports',
-    packages: ['com.nbcsports.apps.tv', 'com.nbcsports.apps.nbcsports']
   },
   max: {
     id: 'max',
     name: 'Max (TNT/TBS)',
+    playStoreId: 'com.wbd.stream',
     packages: ['com.wbd.stream', 'com.hbo.hbonow']
+  },
+  appletv: {
+    id: 'appletv',
+    name: 'Apple TV+',
+    playStoreId: 'com.apple.atve.androidtv.appletv',
+    packages: ['com.apple.atve.androidtv.appletv']
+  },
+  foxsports: {
+    id: 'foxsports',
+    name: 'FOX Sports',
+    playStoreId: 'com.foxsports.android',
+    packages: ['com.foxsports.android', 'com.foxsports.videogo', 'com.fox.now']
+  },
+  nbcsports: {
+    id: 'nbcsports',
+    name: 'NBC Sports',
+    playStoreId: 'com.nbcsports.apps.tv',
+    packages: ['com.nbcsports.apps.tv', 'com.nbcsports.apps.nbcsports']
   },
   youtube: {
     id: 'youtube',
     name: 'YouTube',
+    playStoreId: 'com.google.android.youtube.tv',
     packages: ['com.google.android.youtube.tv', 'com.google.android.youtube']
   }
 };
@@ -803,9 +825,11 @@ function inferAppIdFromUrl(urlStr) {
   if (u.includes('amazon.com') || u.includes('primevideo.com') || u.startsWith('aiv://')) return 'prime';
   if (u.includes('peacocktv.com') || u.startsWith('peacock://')) return 'peacock';
   if (u.includes('paramountplus.com') || u.startsWith('pplus://')) return 'paramount';
-  if (u.includes('foxsports.com')) return 'foxsports';
+  if (u.includes('foxsports.com') || u.startsWith('foxsports://')) return 'foxsports';
   if (u.includes('nbcsports.com')) return 'nbcsports';
   if (u.includes('max.com') || u.includes('hbomax.com')) return 'max';
+  if (u.includes('netflix.com') || u.startsWith('netflix://')) return 'netflix';
+  if (u.includes('tv.apple.com')) return 'appletv';
   return '';
 }
 
@@ -984,8 +1008,73 @@ async function unlockAndroid14DeepLinks(rawHost, opts = {}) {
   };
 }
 
+async function getAppsStatus(rawHost, opts = {}) {
+  const target = await ensureConnected(rawHost, opts);
+  const installedSet = new Set();
+  try {
+    const { stdout } = await runAdb(['-s', target, 'shell', 'pm', 'list', 'packages'], 8000);
+    for (const line of String(stdout || '').split(/\r?\n/)) {
+      const m = line.trim().match(/^package:(.+)$/);
+      if (m && m[1]) installedSet.add(m[1].trim());
+    }
+  } catch {}
+
+  const apps = [];
+  for (const app of Object.values(TV_APPS)) {
+    let installedPackage = app.packages.find(p => installedSet.has(p)) || '';
+    if (!installedPackage && installedSet.size === 0) {
+      for (const pkg of app.packages) {
+        try {
+          const { stdout } = await runAdb(['-s', target, 'shell', 'pm', 'path', pkg], 3500);
+          if (stdout && stdout.includes('package:')) {
+            installedPackage = pkg;
+            break;
+          }
+        } catch {}
+      }
+    }
+    apps.push({
+      id: app.id,
+      name: app.name,
+      installed: Boolean(installedPackage),
+      installedPackage,
+      playStoreId: app.playStoreId || app.packages[0] || ''
+    });
+  }
+
+  return {
+    ok: true,
+    target,
+    apps,
+    installedCount: apps.filter(a => a.installed).length,
+    missingCount: apps.filter(a => !a.installed).length
+  };
+}
+
+async function openPlayStoreForApp(rawHost, appId, opts = {}) {
+  const app = TV_APPS[String(appId || '').toLowerCase()];
+  if (!app) {
+    throw new Error(`Unknown Google TV app '${appId}'.`);
+  }
+  const pkg = app.playStoreId || app.packages[0];
+  const target = await ensureConnected(rawHost, opts);
+  try {
+    await runAdb(['-s', target, 'shell', 'input', 'keyevent', 'KEYCODE_WAKEUP'], 3000);
+  } catch {}
+  const marketUrl = `market://details?id=${pkg}`;
+  await runAdb(['-s', target, 'shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', marketUrl], 8000);
+  return {
+    ok: true,
+    target,
+    appId: app.id,
+    appName: app.name,
+    playStoreId: pkg,
+    opened: marketUrl
+  };
+}
+
 function listSupportedApps() {
-  return Object.values(TV_APPS).map(({ id, name }) => ({ id, name }));
+  return Object.values(TV_APPS).map(({ id, name, playStoreId }) => ({ id, name, playStoreId }));
 }
 
 module.exports = {
@@ -1003,6 +1092,8 @@ module.exports = {
   pairDevice,
   enableTcpip5555,
   unlockAndroid14DeepLinks,
+  getAppsStatus,
+  openPlayStoreForApp,
   sendKey,
   sendText,
   launchApp,
