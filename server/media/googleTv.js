@@ -247,46 +247,75 @@ async function discoverMdnsServices(waitIfColdMs = 1500) {
   };
 }
 
-function probeSingleTcpPort(hostIp, port, timeoutMs = 200) {
+function probePortState(hostIp, port, timeoutMs = 200) {
   return new Promise((resolve) => {
     let settled = false;
-    const done = (open) => {
+    const done = (state) => {
       if (settled) return;
       settled = true;
       socket.destroy();
-      resolve(open);
+      resolve(state);
     };
     const socket = new net.Socket();
     socket.setTimeout(timeoutMs);
-    socket.once('connect', () => done(true));
-    socket.once('timeout', () => done(false));
-    socket.once('error', () => done(false));
+    socket.once('connect', () => done('open'));
+    socket.once('timeout', () => done('timeout'));
+    socket.once('error', (err) => {
+      if (err && err.code === 'ECONNREFUSED') return done('refused');
+      done('timeout');
+    });
     try {
       socket.connect(port, hostIp);
     } catch {
-      done(false);
+      done('timeout');
     }
   });
 }
 
+async function probeSingleTcpPort(hostIp, port, timeoutMs = 200) {
+  return (await probePortState(hostIp, port, timeoutMs)) === 'open';
+}
+
 async function probeOpenTcpPorts(hostIp, startPort, endPort, opts = {}) {
-  const concurrency = Math.max(1, Math.min(400, opts.concurrency || 240));
-  const timeoutMs = opts.timeoutMs || 180;
+  const concurrency = Math.max(1, Math.min(250, opts.concurrency || 160));
+  const timeoutMs = opts.timeoutMs || 120;
+  const deadline = opts.deadline || (Date.now() + 12000);
   const openPorts = [];
   let nextPort = startPort;
+  let timedOutCount = 0;
+  let totalChecked = 0;
+  let aborted = false;
 
   const worker = async () => {
-    while (nextPort <= endPort) {
+    while (!aborted && nextPort <= endPort) {
+      if (Date.now() >= deadline) {
+        aborted = true;
+        break;
+      }
       const port = nextPort++;
-      if (await probeSingleTcpPort(hostIp, port, timeoutMs)) {
+      const state = await probePortState(hostIp, port, timeoutMs);
+      totalChecked++;
+      if (state === 'open') {
         openPorts.push(port);
+      } else if (state === 'timeout') {
+        timedOutCount++;
+        // If host starts dropping/blackholing SYNs mid-scan, stop early rather than stalling
+        if (totalChecked >= 250 && timedOutCount / totalChecked > 0.85) {
+          aborted = true;
+          break;
+        }
       }
     }
   };
 
   const workerCount = Math.min(concurrency, endPort - startPort + 1);
   await Promise.all(Array.from({ length: workerCount }, () => worker()));
-  return openPorts.sort((a, b) => a - b);
+  return {
+    openPorts: openPorts.sort((a, b) => a - b),
+    aborted,
+    timedOut: Date.now() >= deadline,
+    filtered: aborted && totalChecked >= 250 && (timedOutCount / totalChecked > 0.85)
+  };
 }
 
 async function getAttachedTargets(hostIp = '') {
@@ -298,6 +327,9 @@ async function getAttachedTargets(hostIp = '') {
       if (!m) continue;
       const [, ip, portStr] = m;
       if (hostIp && ip !== hostIp) continue;
+      // Verify the attached port is actually still reachable (avoids stale pre-reboot entries)
+      const alive = await probeSingleTcpPort(ip, Number(portStr), 250);
+      if (!alive) continue;
       list.push({
         name: `connected-${ip}`,
         serviceType: 'adb-devices',
@@ -319,42 +351,98 @@ async function scanHostForAdbPort(hostIp, opts = {}) {
   }
 
   const scanPromise = (async () => {
+    const deadline = Date.now() + (opts.maxDurationMs || 14000);
     const tested = new Set(opts.skipTargets || []);
     const tryCandidatePort = async (port) => {
+      if (Date.now() >= deadline) return null;
       const cand = `${hostIp}:${port}`;
       if (tested.has(cand)) return null;
       tested.add(cand);
-      const res = await tryConnectTarget(cand);
-      if (res.ok) return { target: cand, port, method: 'tcp-scan' };
-      if (res.unauthorized) return { target: cand, port, unauthorized: true, method: 'tcp-scan' };
-      // Clean up non-ADB open ports so adb devices stays tidy
-      await runAdb(['disconnect', cand], 2000).catch(() => {});
+      const res = await tryConnectTarget(cand, 2800);
+      if (res.ok) return { target: cand, port, method: 'tcp-scan', hostOnline: true };
+      if (res.unauthorized) return { target: cand, port, unauthorized: true, method: 'tcp-scan', hostOnline: true };
+      await runAdb(['disconnect', cand], 1500).catch(() => {});
       return null;
     };
 
-    // 1. Check classic 5555 first (instant)
-    if (await probeSingleTcpPort(hostIp, 5555, 250)) {
+    // 1. Fast parallel liveness & RST check (~350ms total)
+    const [s5555, s8008, s8009, s6466, r1, r2, r3, r4] = await Promise.all([
+      probePortState(hostIp, 5555, 300),
+      probePortState(hostIp, 8008, 300),
+      probePortState(hostIp, 8009, 300),
+      probePortState(hostIp, 6466, 300),
+      probePortState(hostIp, 30001, 250),
+      probePortState(hostIp, 30002, 250),
+      probePortState(hostIp, 30003, 250),
+      probePortState(hostIp, 30004, 250)
+    ]);
+
+    const atvRemoteAvailable = s6466 === 'open';
+    const refusedCount = [s5555, s8008, s8009, s6466, r1, r2, r3, r4].filter(s => s === 'refused').length;
+    const hostOnline = s5555 === 'open' || s8008 === 'open' || s8009 === 'open' || atvRemoteAvailable || refusedCount > 0;
+
+    if (s5555 === 'open') {
       const hit = await tryCandidatePort(5555);
       if (hit) return hit;
     }
 
-    // 2. Sweep Android 11+/14 Wireless Debugging primary port range (30000-49999)
-    // On LAN, closed ports send TCP RST immediately (<1ms), so 20k ports take ~1.5-2.5s.
+    if (!hostOnline) {
+      return {
+        target: '',
+        hostOnline: false,
+        atvRemoteAvailable: false,
+        diagnostic: `Streamer at ${hostIp} did not respond (still rebooting or offline). Wait 20 seconds and try again.`
+      };
+    }
+
+    if (refusedCount === 0) {
+      return {
+        target: '',
+        hostOnline: true,
+        filtered: true,
+        atvRemoteAvailable,
+        diagnostic: `Streamer is online at ${hostIp}${atvRemoteAvailable ? ' (Android TV Remote port 6466 is active)' : ''}, but closed ports are filtered so fast port scanning cannot complete. Check Developer Options → Wireless debugging on your TV.`
+      };
+    }
+
+    // 2. Sweep Android 11+/14 Wireless Debugging ephemeral port ranges within strict 14s budget
+    // Linux ip_local_port_range on Android TV is primarily 32768-49151, then 49152-60999.
     const ranges = opts.ranges || [
-      [30000, 49999],
-      [50000, 65535]
+      [32768, 49151],
+      [49152, 60999],
+      [30000, 32767]
     ];
+    let anyTimedOut = false;
+    let anyFiltered = false;
     for (const [startPort, endPort] of ranges) {
-      const openPorts = await probeOpenTcpPorts(hostIp, startPort, endPort, {
-        concurrency: opts.concurrency || 240,
-        timeoutMs: opts.timeoutMs || 180
+      if (Date.now() >= deadline) {
+        anyTimedOut = true;
+        break;
+      }
+      const sweep = await probeOpenTcpPorts(hostIp, startPort, endPort, {
+        concurrency: opts.concurrency || 160,
+        timeoutMs: opts.timeoutMs || 120,
+        deadline
       });
-      for (const port of openPorts) {
+      if (sweep.timedOut) anyTimedOut = true;
+      if (sweep.filtered) anyFiltered = true;
+      for (const port of sweep.openPorts) {
         const hit = await tryCandidatePort(port);
         if (hit) return hit;
       }
+      if (sweep.aborted) break;
     }
-    return null;
+
+    return {
+      target: '',
+      hostOnline: true,
+      atvRemoteAvailable,
+      scanTimedOut: anyTimedOut,
+      filtered: anyFiltered,
+      diagnostic: atvRemoteAvailable
+        ? `Streamer is online at ${hostIp} (Android TV Remote port 6466 is up), but no active ADB port was found. Android TV 14 often toggles Wireless debugging OFF after a reboot — check Settings → Developer Options → Wireless debugging on the Streamer.`
+        : `Streamer is online at ${hostIp}, but no active ADB port was found. Check that Wireless debugging is toggled ON in Developer Options.`
+    };
   })();
 
   activePortScans.set(hostIp, scanPromise);
@@ -368,25 +456,27 @@ async function scanHostForAdbPort(hostIp, opts = {}) {
 async function findLiveTargetForHost(hostIp, opts = {}) {
   if (!hostIp) return '';
 
-  // 1. Check already-attached ADB devices on this IP (instant)
+  // 1. Check already-attached ADB devices on this IP (instant + liveness verified)
   const attached = await getAttachedTargets(hostIp);
   if (attached.length) {
-    // Prefer :5555 if attached, otherwise first live attached port
     const pref = attached.find(d => d.port === 5555) || attached[0];
     return pref.target;
   }
 
   // 2. Query mDNS (_adb-tls-connect._tcp / _adb._tcp)
-  const mdns = await discoverMdnsServices(1000);
+  const mdns = await discoverMdnsServices(900);
   if (mdns.ok && mdns.connectTargets.length) {
     const match = mdns.connectTargets.find(d => d.ip === hostIp)
       || (mdns.connectTargets.length === 1 && !/^\d+\.\d+\.\d+\.\d+$/.test(hostIp) ? mdns.connectTargets[0] : null);
     if (match) return match.target;
   }
 
-  // 3. Fallback: Direct unicast TCP port scan on the Streamer's IP (zero mDNS required!)
+  // 3. Fallback: Deadline-bounded direct unicast TCP port scan on the Streamer's IP
   if (opts.allowPortScan !== false) {
-    const scanned = await scanHostForAdbPort(hostIp, { skipTargets: opts.skipTargets });
+    const scanned = await scanHostForAdbPort(hostIp, {
+      skipTargets: opts.skipTargets,
+      maxDurationMs: opts.maxDurationMs || 14000
+    });
     if (scanned && scanned.target) {
       return scanned.target;
     }
@@ -415,12 +505,12 @@ async function discoverDevices(rawHost = '') {
     }
   };
 
-  // 1. Already-attached ADB devices (from prior pairing/connection)
+  // 1. Already-attached live ADB devices
   const attached = await getAttachedTargets('');
   for (const d of attached) addTarget(d);
 
-  // 2. ADB mDNS services
-  const mdns = await discoverMdnsServices(1200);
+  // 2. ADB mDNS services (short timeout so HTTP stays snappy)
+  const mdns = await discoverMdnsServices(900);
   const pairingTargets = mdns.ok ? (mdns.pairingTargets || []) : [];
   if (mdns.ok) {
     for (const d of (mdns.connectTargets || [])) {
@@ -428,22 +518,23 @@ async function discoverDevices(rawHost = '') {
     }
   }
 
-  // 3. Direct IP TCP port scan when user provided/saved an IP and neither attached nor mDNS found a live target for it
+  // 3. Direct IP TCP port scan (strict 14s budget — never hits Nginx 60s 504 timeout!)
   let tcpScanned = false;
+  let scanInfo = null;
   if (hostIp) {
     const hasForIp = [...byTarget.values()].some(d => d.ip === hostIp);
     if (!hasForIp) {
       tcpScanned = true;
-      const hit = await scanHostForAdbPort(hostIp);
-      if (hit && hit.target) {
+      scanInfo = await scanHostForAdbPort(hostIp, { maxDurationMs: 14000 });
+      if (scanInfo && scanInfo.target) {
         addTarget({
           name: `scanned-${hostIp}`,
           serviceType: 'tcp-scan',
           kind: 'connect',
           via: 'tcp-scan',
           ip: hostIp,
-          port: hit.port,
-          target: hit.target
+          port: scanInfo.port,
+          target: scanInfo.target
         });
       }
     }
@@ -455,25 +546,28 @@ async function discoverDevices(rawHost = '') {
     devices: [...connectTargets, ...pairingTargets],
     connectTargets,
     pairingTargets,
-    scannedHost: tcpScanned ? hostIp : ''
+    scannedHost: tcpScanned ? hostIp : '',
+    hostOnline: scanInfo ? Boolean(scanInfo.hostOnline) : connectTargets.length > 0,
+    atvRemoteAvailable: Boolean(scanInfo?.atvRemoteAvailable),
+    diagnostic: scanInfo?.diagnostic || ''
   };
 }
 
-async function tryConnectTarget(target) {
+async function tryConnectTarget(target, connectTimeoutMs = 5500) {
   try {
-    const { stdout } = await runAdb(['-s', target, 'get-state'], 3500);
+    const { stdout } = await runAdb(['-s', target, 'get-state'], 2500);
     if (stdout === 'device') return { ok: true, target };
   } catch {
     // Not connected yet
   }
 
-  const { stdout: connOut } = await runAdb(['connect', target], 6500);
+  const { stdout: connOut } = await runAdb(['connect', target], connectTimeoutMs);
   if (/cannot connect|failed to connect|unable to connect|refused/i.test(connOut)) {
     return { ok: false, refused: true, reason: connOut };
   }
 
   try {
-    const { stdout: state } = await runAdb(['-s', target, 'get-state'], 4000);
+    const { stdout: state } = await runAdb(['-s', target, 'get-state'], 3000);
     if (state === 'device') return { ok: true, target };
   } catch (err) {
     if (/unauthorized/i.test(err.message)) {

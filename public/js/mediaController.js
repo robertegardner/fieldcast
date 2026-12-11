@@ -1072,7 +1072,7 @@ window.MediaController = (function () {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ appId, network, url: customUrl })
       });
-      const data = await res.json();
+      const data = await readJsonSafe(res);
       if (!res.ok || !data.ok) {
         throw new Error(data.error || `Launch failed (HTTP ${res.status})`);
       }
@@ -1083,6 +1083,19 @@ window.MediaController = (function () {
     } catch (err) {
       toastCb(`Streamer error: ${err.message}`);
       return false;
+    }
+  }
+
+  async function readJsonSafe(res) {
+    const text = await res.text();
+    try {
+      return JSON.parse(text);
+    } catch {
+      const statusLabel = res.status ? `HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ''}` : 'Invalid response';
+      if (res.status === 504) {
+        throw new Error(`${statusLabel} — reverse proxy timed out while probing the Streamer. Wait a moment if it is still rebooting and retry.`);
+      }
+      throw new Error(`${statusLabel} — server or proxy returned a non-JSON response.`);
     }
   }
 
@@ -1098,7 +1111,7 @@ window.MediaController = (function () {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ key })
       });
-      const data = await res.json();
+      const data = await readJsonSafe(res);
       if (!res.ok || !data.ok) {
         throw new Error(data.error || `Key '${key}' failed`);
       }
@@ -1125,7 +1138,7 @@ window.MediaController = (function () {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text })
       });
-      const data = await res.json();
+      const data = await readJsonSafe(res);
       if (!res.ok || !data.ok) {
         throw new Error(data.error || 'Text input failed');
       }
@@ -1151,7 +1164,7 @@ window.MediaController = (function () {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ host, pairPort, code })
       });
-      const data = await res.json();
+      const data = await readJsonSafe(res);
       if (data.ok) {
         if (data.discoveredTarget && els.cfgGoogleTvHost) {
           els.cfgGoogleTvHost.value = data.discoveredTarget;
@@ -1181,13 +1194,13 @@ window.MediaController = (function () {
     if (statusEl) {
       statusEl.className = 'conn-status';
       statusEl.textContent = hostIp
-        ? `Checking attached ADB, mDNS, and scanning ${hostIp} for active Wireless Debugging port...`
+        ? `Checking attached ADB, mDNS, and scanning ${hostIp} (up to 15s)...`
         : 'Checking attached ADB and LAN mDNS for Wireless Debugging devices...';
     }
     try {
       const qs = hostVal ? `?host=${encodeURIComponent(hostVal)}` : '';
       const res = await fetch(`/api/streamer/discover${qs}`);
-      const data = await res.json();
+      const data = await readJsonSafe(res);
       if (!res.ok || !data.ok) {
         throw new Error(data.error || 'Discovery failed');
       }
@@ -1201,9 +1214,11 @@ window.MediaController = (function () {
       if (!connects.length) {
         if (statusEl) {
           statusEl.className = 'conn-status err';
-          statusEl.textContent = hostIp
-            ? `✕ No active ADB port found on ${hostIp} via mDNS or TCP scan. Check that Wireless debugging is ON in Developer Options.`
-            : '✕ No Wireless Debugging devices seen via mDNS. Enter your Streamer IP (e.g. 192.168.1.75) in the field below and click Discover again to run a direct TCP port scan!';
+          statusEl.textContent = data.diagnostic
+            ? `✕ ${data.diagnostic}`
+            : hostIp
+              ? `✕ No active ADB port found on ${hostIp} via mDNS or TCP scan. Check that Wireless debugging is ON in Developer Options.`
+              : '✕ No Wireless Debugging devices seen via mDNS. Enter your Streamer IP (e.g. 192.168.1.75) in the field below and click Discover again to run a direct TCP port scan!';
         }
         return;
       }
@@ -1264,7 +1279,7 @@ window.MediaController = (function () {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ host, keepTcpip5555: true })
       });
-      const data = await res.json();
+      const data = await readJsonSafe(res);
       if (!res.ok || !data.ok) {
         throw new Error(data.error || 'Failed enabling port 5555');
       }
@@ -1968,7 +1983,7 @@ window.MediaController = (function () {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ source, config: form[configKey] })
       });
-      const data = await res.json();
+      const data = await readJsonSafe(res);
       if (data.ok) {
         statusEl.className = 'conn-status ok';
         if (source === 'jellyfin') statusEl.textContent = `✓ Connected to ${data.serverName} (v${data.version})`;
