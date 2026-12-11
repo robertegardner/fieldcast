@@ -33,7 +33,7 @@ if (fs.existsSync(envPath)) {
 }
 
 const pkg = require('../package.json');
-const APP_VERSION = pkg.version || '1.8.0';
+const APP_VERSION = pkg.version || '1.8.1';
 
 const app = express();
 app.set('trust proxy', true);
@@ -647,8 +647,14 @@ app.get('/vendor/hls.min.js', (req, res) => {
   res.sendFile(path.join(__dirname, '..', 'node_modules', 'hls.js', 'dist', 'hls.min.js'));
 });
 
-// Frontend static files
-app.use(express.static(path.join(__dirname, '..', 'public')));
+// Frontend static files (no-cache so browser/NPM picks up updates immediately after deploy)
+app.use(express.static(path.join(__dirname, '..', 'public'), {
+  setHeaders(res, filePath) {
+    if (/\.(html|js|css)$/i.test(filePath)) {
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+    }
+  }
+}));
 
 // SPA fallback
 app.get('*', (req, res) => {

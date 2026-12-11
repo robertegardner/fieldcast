@@ -803,7 +803,7 @@ async function sendText(rawHost, rawText, opts = {}) {
   return { ok: true, target, text };
 }
 
-async function findInstalledPackage(target, packages) {
+async function findInstalledPackageStrict(target, packages) {
   if (!packages || !packages.length) return '';
   for (const pkg of packages) {
     try {
@@ -813,7 +813,12 @@ async function findInstalledPackage(target, packages) {
       }
     } catch {}
   }
-  return packages[0];
+  return '';
+}
+
+async function findInstalledPackage(target, packages) {
+  const found = await findInstalledPackageStrict(target, packages);
+  return found || (packages && packages[0]) || '';
 }
 
 function inferAppIdFromUrl(urlStr) {
@@ -849,11 +854,24 @@ async function launchApp(rawHost, appId, customUrl = '', opts = {}) {
 
     // Prefer launching with explicit TV package (-p) to bypass Android TV browser chooser prompts
     if (inferredApp) {
-      const chosenPkg = await findInstalledPackage(target, inferredApp.packages);
-      if (chosenPkg) {
+      const installedPkg = await findInstalledPackageStrict(target, inferredApp.packages);
+      if (!installedPkg && inferredApp.playStoreId) {
+        const marketUrl = `market://details?id=${inferredApp.playStoreId}`;
+        await runAdb(['-s', target, 'shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', marketUrl], 8000);
+        return {
+          ok: true,
+          target,
+          needsInstall: true,
+          appId: inferredApp.id,
+          appName: inferredApp.name,
+          playStoreId: inferredApp.playStoreId,
+          opened: marketUrl
+        };
+      }
+      if (installedPkg) {
         try {
           const { stdout } = await runAdb(
-            ['-s', target, 'shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', safeUrl, '-p', chosenPkg],
+            ['-s', target, 'shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', safeUrl, '-p', installedPkg],
             8000
           );
           if (!/Error:|unable to resolve/i.test(stdout)) {
@@ -863,7 +881,7 @@ async function launchApp(rawHost, appId, customUrl = '', opts = {}) {
               deepLinked: true,
               appId: inferredApp.id,
               appName: inferredApp.name,
-              packageName: chosenPkg,
+              packageName: installedPkg,
               launched: safeUrl
             };
           }
@@ -887,21 +905,35 @@ async function launchApp(rawHost, appId, customUrl = '', opts = {}) {
     throw new Error(`Unknown Google TV app '${appId}'.`);
   }
 
-  const chosenPkg = await findInstalledPackage(target, app.packages);
+  const installedPkg = await findInstalledPackageStrict(target, app.packages);
+  if (!installedPkg) {
+    const storeId = app.playStoreId || app.packages[0];
+    const marketUrl = `market://details?id=${storeId}`;
+    await runAdb(['-s', target, 'shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', marketUrl], 8000);
+    return {
+      ok: true,
+      target,
+      needsInstall: true,
+      appId: app.id,
+      appName: app.name,
+      playStoreId: storeId,
+      opened: marketUrl
+    };
+  }
 
   // Launch Leanback TV activity first, fallback to generic launcher
   try {
     const { stdout } = await runAdb(
-      ['-s', target, 'shell', 'monkey', '-p', chosenPkg, '-c', 'android.intent.category.LEANBACK_LAUNCHER', '1'],
+      ['-s', target, 'shell', 'monkey', '-p', installedPkg, '-c', 'android.intent.category.LEANBACK_LAUNCHER', '1'],
       8000
     );
     if (!/No activities found/i.test(stdout)) {
-      return { ok: true, target, appId: app.id, appName: app.name, packageName: chosenPkg };
+      return { ok: true, target, appId: app.id, appName: app.name, packageName: installedPkg };
     }
   } catch {}
 
-  await runAdb(['-s', target, 'shell', 'monkey', '-p', chosenPkg, '1'], 8000);
-  return { ok: true, target, appId: app.id, appName: app.name, packageName: chosenPkg };
+  await runAdb(['-s', target, 'shell', 'monkey', '-p', installedPkg, '1'], 8000);
+  return { ok: true, target, appId: app.id, appName: app.name, packageName: installedPkg };
 }
 
 async function unlockAndroid14DeepLinks(rawHost, opts = {}) {

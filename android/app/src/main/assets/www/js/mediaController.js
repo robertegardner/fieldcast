@@ -1143,6 +1143,10 @@ window.MediaController = (function () {
       if (!res.ok || !data.ok) {
         throw new Error(data.error || `Launch failed (HTTP ${res.status})`);
       }
+      if (data.needsInstall) {
+        toastCb(`${data.appName || appName} isn't installed — opened Google Play Store on your Streamer! Press OK once to install.`);
+        return true;
+      }
       toastCb(data.deepLinked
         ? `⚡ Direct-tuned ${network || data.appName || appName} on Google TV Streamer`
         : `Launched ${data.appName || appName} on Google TV Streamer`);
@@ -1978,13 +1982,22 @@ window.MediaController = (function () {
       `
       : '';
 
+    // In ADB mode, automatically scan installed apps once on first render so missing apps highlight immediately
+    if (!isAtvMode && streamerAppsStatus === null && !streamerAppsChecking) {
+      setTimeout(() => {
+        if (streamerAppsStatus === null && !streamerAppsChecking) {
+          checkStreamerAppsStatus(false);
+        }
+      }, 150);
+    }
+
     const appsWithStatus = apps.map(a => {
       const st = streamerAppsStatus ? streamerAppsStatus.get(a.id) : null;
       return { ...a, status: st };
     });
     const missingApps = appsWithStatus.filter(a => a.status && !a.status.installed);
     const missingNoteHtml = missingApps.length
-      ? `<div class="remote-missing-note">Missing on Streamer: <strong>${missingApps.map(a => escapeHtml(a.name)).join(', ')}</strong> — click any amber <strong>+ Install</strong> pill to open it in Google Play Store on your Streamer, then press <strong>OK</strong> once.</div>`
+      ? `<div class="remote-missing-note">Missing on Streamer: <strong>${missingApps.map(a => escapeHtml(a.name)).join(', ')}</strong> — click any amber <strong>+ Install</strong> pill (or click any missing app) to open its Google Play Store page on your Streamer, then press <strong>OK</strong> once.</div>`
       : '';
 
     els.streamerRemotePane.innerHTML = `
@@ -1995,7 +2008,6 @@ window.MediaController = (function () {
         </div>
         <div class="remote-top-actions">
           <button class="ch-btn" id="remoteWatchCaptureBtn" title="Tune HDMI capture channel in FieldCast player">${escapeHtml(capBtnText)}</button>
-          <button class="ch-btn" id="remoteCheckAppsBtn" title="Scan Streamer for installed vs missing sports streaming apps (via ADB)">${streamerAppsChecking ? 'Scanning…' : 'Check Apps'}</button>
           <button class="ch-btn" id="remoteOverlayInlineBtn" title="Toggle mini remote overlay on top of the video player">Overlay</button>
           <button class="ch-btn" id="remoteSettingsBtn" title="Google TV Streamer settings">⚙</button>
         </div>
@@ -2005,19 +2017,24 @@ window.MediaController = (function () {
 
       ${liveChannelsHtml}
 
-      ${missingNoteHtml}
-
-      <div class="remote-apps-row">
-        ${appsWithStatus.map(a => {
-          const isMissing = Boolean(a.status && !a.status.installed);
-          const isInstalled = Boolean(a.status && a.status.installed);
-          const cls = isMissing ? 'is-missing' : (isInstalled ? 'is-installed' : '');
-          const label = isMissing ? `+ Install ${a.name}` : a.name;
-          const title = isMissing
-            ? `${a.name} is not installed on Streamer — click to open Google Play Store install page`
-            : `Launch ${a.name} on Google TV Streamer`;
-          return `<button class="remote-app-pill ${cls}" data-gtv-app="${escapeHtml(a.id)}" data-gtv-missing="${isMissing ? '1' : '0'}" title="${escapeHtml(title)}">${escapeHtml(label)}</button>`;
-        }).join('')}
+      <div class="remote-apps-bar">
+        <div class="remote-apps-head">
+          <span class="remote-apps-head-label">Apps on Streamer</span>
+          <button class="ch-btn" id="remoteCheckAppsBtn" title="Scan Streamer for installed vs missing sports streaming apps (via ADB)">${streamerAppsChecking ? 'Scanning…' : 'Check / Install Apps'}</button>
+        </div>
+        ${missingNoteHtml}
+        <div class="remote-apps-row">
+          ${appsWithStatus.map(a => {
+            const isMissing = Boolean(a.status && !a.status.installed);
+            const isInstalled = Boolean(a.status && a.status.installed);
+            const cls = isMissing ? 'is-missing' : (isInstalled ? 'is-installed' : '');
+            const label = isMissing ? `+ Install ${a.name}` : a.name;
+            const title = isMissing
+              ? `${a.name} is not installed on Streamer — click to open Google Play Store install page`
+              : `Launch ${a.name} on Google TV Streamer`;
+            return `<button class="remote-app-pill ${cls}" data-gtv-app="${escapeHtml(a.id)}" data-gtv-missing="${isMissing ? '1' : '0'}" title="${escapeHtml(title)}">${escapeHtml(label)}</button>`;
+          }).join('')}
+        </div>
       </div>
 
       <div class="remote-controls-grid">
@@ -2136,6 +2153,7 @@ window.MediaController = (function () {
         );
       }
     } catch (err) {
+      if (streamerAppsStatus === null) streamerAppsStatus = new Map();
       if (showFeedback) {
         toastCb(`Check Apps failed: ${err.message}`);
       }
