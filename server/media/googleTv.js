@@ -8,6 +8,7 @@
  */
 
 const fs = require('fs');
+const net = require('net');
 const path = require('path');
 const { execFile, spawnSync } = require('child_process');
 
@@ -15,6 +16,7 @@ const ADB_HOME = path.join(__dirname, '..', '..', 'data', 'adb-home');
 const ADB_TIMEOUT_MS = 10000;
 
 let adbAvailable = null;
+const activePortScans = new Map(); // hostIp -> Promise<result>
 
 const KEYCODE_MAP = {
   up: 'KEYCODE_DPAD_UP',
@@ -245,29 +247,216 @@ async function discoverMdnsServices(waitIfColdMs = 1500) {
   };
 }
 
-async function findLiveTargetForHost(hostIp) {
-  if (!hostIp) return '';
+function probeSingleTcpPort(hostIp, port, timeoutMs = 200) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (open) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      resolve(open);
+    };
+    const socket = new net.Socket();
+    socket.setTimeout(timeoutMs);
+    socket.once('connect', () => done(true));
+    socket.once('timeout', () => done(false));
+    socket.once('error', () => done(false));
+    try {
+      socket.connect(port, hostIp);
+    } catch {
+      done(false);
+    }
+  });
+}
 
-  // 1. Check already-attached ADB devices on this IP (instant)
+async function probeOpenTcpPorts(hostIp, startPort, endPort, opts = {}) {
+  const concurrency = Math.max(1, Math.min(400, opts.concurrency || 240));
+  const timeoutMs = opts.timeoutMs || 180;
+  const openPorts = [];
+  let nextPort = startPort;
+
+  const worker = async () => {
+    while (nextPort <= endPort) {
+      const port = nextPort++;
+      if (await probeSingleTcpPort(hostIp, port, timeoutMs)) {
+        openPorts.push(port);
+      }
+    }
+  };
+
+  const workerCount = Math.min(concurrency, endPort - startPort + 1);
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  return openPorts.sort((a, b) => a - b);
+}
+
+async function getAttachedTargets(hostIp = '') {
+  const list = [];
   try {
     const { stdout } = await runAdb(['devices'], 4000);
     for (const line of stdout.split(/\r?\n/)) {
-      const m = line.trim().match(/^([^\s:]+:\d+)\s+device$/);
-      if (m && extractHostIp(m[1]) === hostIp) {
-        return m[1];
-      }
+      const m = line.trim().match(/^([^\s:]+):(\d+)\s+device$/);
+      if (!m) continue;
+      const [, ip, portStr] = m;
+      if (hostIp && ip !== hostIp) continue;
+      list.push({
+        name: `connected-${ip}`,
+        serviceType: 'adb-devices',
+        kind: 'connected',
+        via: 'attached',
+        ip,
+        port: Number(portStr),
+        target: `${ip}:${portStr}`
+      });
     }
   } catch {}
+  return list;
+}
+
+async function scanHostForAdbPort(hostIp, opts = {}) {
+  if (!hostIp || !/^[a-zA-Z0-9._-]+$/.test(hostIp)) return null;
+  if (activePortScans.has(hostIp)) {
+    return activePortScans.get(hostIp);
+  }
+
+  const scanPromise = (async () => {
+    const tested = new Set(opts.skipTargets || []);
+    const tryCandidatePort = async (port) => {
+      const cand = `${hostIp}:${port}`;
+      if (tested.has(cand)) return null;
+      tested.add(cand);
+      const res = await tryConnectTarget(cand);
+      if (res.ok) return { target: cand, port, method: 'tcp-scan' };
+      if (res.unauthorized) return { target: cand, port, unauthorized: true, method: 'tcp-scan' };
+      // Clean up non-ADB open ports so adb devices stays tidy
+      await runAdb(['disconnect', cand], 2000).catch(() => {});
+      return null;
+    };
+
+    // 1. Check classic 5555 first (instant)
+    if (await probeSingleTcpPort(hostIp, 5555, 250)) {
+      const hit = await tryCandidatePort(5555);
+      if (hit) return hit;
+    }
+
+    // 2. Sweep Android 11+/14 Wireless Debugging primary port range (30000-49999)
+    // On LAN, closed ports send TCP RST immediately (<1ms), so 20k ports take ~1.5-2.5s.
+    const ranges = opts.ranges || [
+      [30000, 49999],
+      [50000, 65535]
+    ];
+    for (const [startPort, endPort] of ranges) {
+      const openPorts = await probeOpenTcpPorts(hostIp, startPort, endPort, {
+        concurrency: opts.concurrency || 240,
+        timeoutMs: opts.timeoutMs || 180
+      });
+      for (const port of openPorts) {
+        const hit = await tryCandidatePort(port);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  })();
+
+  activePortScans.set(hostIp, scanPromise);
+  try {
+    return await scanPromise;
+  } finally {
+    activePortScans.delete(hostIp);
+  }
+}
+
+async function findLiveTargetForHost(hostIp, opts = {}) {
+  if (!hostIp) return '';
+
+  // 1. Check already-attached ADB devices on this IP (instant)
+  const attached = await getAttachedTargets(hostIp);
+  if (attached.length) {
+    // Prefer :5555 if attached, otherwise first live attached port
+    const pref = attached.find(d => d.port === 5555) || attached[0];
+    return pref.target;
+  }
 
   // 2. Query mDNS (_adb-tls-connect._tcp / _adb._tcp)
-  const mdns = await discoverMdnsServices(1200);
+  const mdns = await discoverMdnsServices(1000);
   if (mdns.ok && mdns.connectTargets.length) {
     const match = mdns.connectTargets.find(d => d.ip === hostIp)
       || (mdns.connectTargets.length === 1 && !/^\d+\.\d+\.\d+\.\d+$/.test(hostIp) ? mdns.connectTargets[0] : null);
     if (match) return match.target;
   }
 
+  // 3. Fallback: Direct unicast TCP port scan on the Streamer's IP (zero mDNS required!)
+  if (opts.allowPortScan !== false) {
+    const scanned = await scanHostForAdbPort(hostIp, { skipTargets: opts.skipTargets });
+    if (scanned && scanned.target) {
+      return scanned.target;
+    }
+  }
+
   return '';
+}
+
+async function discoverDevices(rawHost = '') {
+  if (!hasAdb()) {
+    return {
+      ok: false,
+      error: 'adb is not installed on this server.',
+      devices: [],
+      connectTargets: [],
+      pairingTargets: []
+    };
+  }
+
+  const hostIp = extractHostIp(rawHost);
+  const byTarget = new Map();
+  const addTarget = (entry) => {
+    if (!entry || !entry.target) return;
+    if (!byTarget.has(entry.target)) {
+      byTarget.set(entry.target, entry);
+    }
+  };
+
+  // 1. Already-attached ADB devices (from prior pairing/connection)
+  const attached = await getAttachedTargets('');
+  for (const d of attached) addTarget(d);
+
+  // 2. ADB mDNS services
+  const mdns = await discoverMdnsServices(1200);
+  const pairingTargets = mdns.ok ? (mdns.pairingTargets || []) : [];
+  if (mdns.ok) {
+    for (const d of (mdns.connectTargets || [])) {
+      addTarget({ ...d, via: 'mdns' });
+    }
+  }
+
+  // 3. Direct IP TCP port scan when user provided/saved an IP and neither attached nor mDNS found a live target for it
+  let tcpScanned = false;
+  if (hostIp) {
+    const hasForIp = [...byTarget.values()].some(d => d.ip === hostIp);
+    if (!hasForIp) {
+      tcpScanned = true;
+      const hit = await scanHostForAdbPort(hostIp);
+      if (hit && hit.target) {
+        addTarget({
+          name: `scanned-${hostIp}`,
+          serviceType: 'tcp-scan',
+          kind: 'connect',
+          via: 'tcp-scan',
+          ip: hostIp,
+          port: hit.port,
+          target: hit.target
+        });
+      }
+    }
+  }
+
+  const connectTargets = [...byTarget.values()];
+  return {
+    ok: true,
+    devices: [...connectTargets, ...pairingTargets],
+    connectTargets,
+    pairingTargets,
+    scannedHost: tcpScanned ? hostIp : ''
+  };
 }
 
 async function tryConnectTarget(target) {
@@ -295,6 +484,25 @@ async function tryConnectTarget(target) {
   return { ok: true, target };
 }
 
+async function promoteToTcpip5555(activeTarget, opts = {}) {
+  const hostIp = extractHostIp(activeTarget);
+  const target5555 = `${hostIp}:5555`;
+  if (activeTarget === target5555) return target5555;
+  try {
+    await runAdb(['-s', activeTarget, 'tcpip', '5555'], 6000);
+    await new Promise(r => setTimeout(r, 1200));
+    const res = await tryConnectTarget(target5555);
+    if (res.ok) {
+      resolvedTargets.set(hostIp, target5555);
+      if (typeof opts.onTargetResolved === 'function') {
+        try { opts.onTargetResolved(target5555); } catch {}
+      }
+      return target5555;
+    }
+  } catch {}
+  return activeTarget;
+}
+
 async function ensureConnected(rawHost, opts = {}) {
   const configuredTarget = normalizeTarget(rawHost);
   if (!configuredTarget) {
@@ -312,11 +520,15 @@ async function ensureConnected(rawHost, opts = {}) {
   for (const cand of candidates) {
     const res = await tryConnectTarget(cand);
     if (res.ok) {
-      resolvedTargets.set(hostIp, cand);
-      if (cand !== configuredTarget && typeof opts.onTargetResolved === 'function') {
-        try { opts.onTargetResolved(cand); } catch {}
+      let finalTarget = cand;
+      if (opts.keepTcpip5555 && !cand.endsWith(':5555')) {
+        finalTarget = await promoteToTcpip5555(cand, opts);
       }
-      return cand;
+      resolvedTargets.set(hostIp, finalTarget);
+      if (finalTarget !== configuredTarget && typeof opts.onTargetResolved === 'function') {
+        try { opts.onTargetResolved(finalTarget); } catch {}
+      }
+      return finalTarget;
     }
     if (res.unauthorized) {
       throw new Error(`Connected to ${cand}, awaiting authorization — open Channel 0 (or TV screen), check "Always allow from this computer", press OK, then try again.`);
@@ -324,16 +536,23 @@ async function ensureConnected(rawHost, opts = {}) {
     lastErr = res.reason || lastErr;
   }
 
-  // Self-heal via ADB mDNS auto-discovery (handles Android 14 Wireless Debugging port changes after reboot!)
-  const discovered = await findLiveTargetForHost(hostIp);
+  // Self-heal via attached ADB devices -> mDNS -> Direct IP TCP port scan (works without mDNS!)
+  const discovered = await findLiveTargetForHost(hostIp, {
+    allowPortScan: true,
+    skipTargets: candidates
+  });
   if (discovered && !candidates.includes(discovered)) {
     const res = await tryConnectTarget(discovered);
     if (res.ok) {
-      resolvedTargets.set(hostIp, discovered);
-      if (typeof opts.onTargetResolved === 'function') {
-        try { opts.onTargetResolved(discovered); } catch {}
+      let finalTarget = discovered;
+      if (opts.keepTcpip5555 && !discovered.endsWith(':5555')) {
+        finalTarget = await promoteToTcpip5555(discovered, opts);
       }
-      return discovered;
+      resolvedTargets.set(hostIp, finalTarget);
+      if (typeof opts.onTargetResolved === 'function') {
+        try { opts.onTargetResolved(finalTarget); } catch {}
+      }
+      return finalTarget;
     }
     if (res.unauthorized) {
       throw new Error(`Auto-discovered ${discovered}, awaiting authorization — approve "Always allow from this computer" on Channel 0, then try again.`);
@@ -342,8 +561,8 @@ async function ensureConnected(rawHost, opts = {}) {
   }
 
   throw new Error(
-    `Could not connect to ${configuredTarget} and mDNS auto-discovery found no active port for ${hostIp}. ` +
-    `Enter the current IP:Port from Wireless debugging (or set HOST_NETWORK=true in .env so Docker can receive LAN mDNS broadcasts).` +
+    `Could not connect to ${configuredTarget} and auto-discovery (mDNS + direct TCP port scan) found no active ADB port on ${hostIp}. ` +
+    `Check that Wireless debugging is toggled ON in Developer Options on your Google TV Streamer.` +
     (lastErr ? ` (${lastErr})` : '')
   );
 }
@@ -358,8 +577,8 @@ async function pairDevice(rawHost, pairPort, pairCode) {
   try {
     const { stdout } = await runAdb(['pair', `${hostOnly}:${port}`, code], 12000);
     if (/successfully paired/i.test(stdout)) {
-      // Immediately attempt mDNS lookup so the UI can auto-fill the live Wireless Debugging connect port
-      const discoveredTarget = await findLiveTargetForHost(hostOnly).catch(() => '');
+      // Immediately attempt mDNS + direct IP TCP scan so the UI auto-fills the live Wireless Debugging connect port
+      const discoveredTarget = await findLiveTargetForHost(hostOnly, { allowPortScan: true }).catch(() => '');
       return { ok: true, message: stdout, discoveredTarget };
     }
     return { ok: false, error: stdout || 'Pairing failed.' };
@@ -369,9 +588,13 @@ async function pairDevice(rawHost, pairPort, pairCode) {
 }
 
 async function enableTcpip5555(rawHost, opts = {}) {
-  const target = await ensureConnected(rawHost, opts);
+  const target = await ensureConnected(rawHost, { ...opts, keepTcpip5555: false });
   const hostIp = extractHostIp(target);
   const target5555 = `${hostIp}:5555`;
+  if (target === target5555) {
+    resolvedTargets.set(hostIp, target5555);
+    return { ok: true, target: target5555, alreadyOn5555: true };
+  }
   await runAdb(['-s', target, 'tcpip', '5555'], 6000);
   await new Promise(r => setTimeout(r, 1200));
   const res = await tryConnectTarget(target5555);
@@ -383,6 +606,22 @@ async function enableTcpip5555(rawHost, opts = {}) {
     try { opts.onTargetResolved(target5555); } catch {}
   }
   return { ok: true, target: target5555 };
+}
+
+async function checkAndMaintainTcpip5555(rawHost, opts = {}) {
+  const hostIp = extractHostIp(rawHost);
+  if (!hostIp || !hasAdb()) return { ok: false, skipped: true };
+  // Fast zero-noise check: if :5555 is already accepting TCP connections, nothing to do!
+  if (await probeSingleTcpPort(hostIp, 5555, 250)) {
+    return { ok: true, target: `${hostIp}:5555`, recovered: false };
+  }
+  // Port 5555 dropped (Streamer likely rebooted) -> scan for new Wireless Debugging port and re-enable :5555!
+  try {
+    const target = await ensureConnected(rawHost, { ...opts, keepTcpip5555: true });
+    return { ok: true, target, recovered: true };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
 }
 
 async function getDeviceInfo(target) {
@@ -551,7 +790,11 @@ module.exports = {
   extractHostIp,
   warmupMdns,
   discoverMdnsServices,
+  discoverDevices,
   parseMdnsOutput,
+  probeOpenTcpPorts,
+  scanHostForAdbPort,
+  checkAndMaintainTcpip5555,
   testConnection,
   pairDevice,
   enableTcpip5555,

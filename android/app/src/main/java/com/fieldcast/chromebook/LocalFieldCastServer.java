@@ -130,7 +130,7 @@ public class LocalFieldCastServer {
     private void route(String method, String path, Map<String, String> query,
                        Map<String, String> reqHeaders, byte[] body, OutputStream out) throws Exception {
         if ("/api/health".equals(path)) {
-            String appVer = "1.5.1";
+            String appVer = "1.5.2";
             try {
                 appVer = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
             } catch (Exception ignored) {}

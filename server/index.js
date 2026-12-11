@@ -31,7 +31,7 @@ if (fs.existsSync(envPath)) {
 }
 
 const pkg = require('../package.json');
-const APP_VERSION = pkg.version || '1.5.1';
+const APP_VERSION = pkg.version || '1.5.2';
 
 const app = express();
 app.set('trust proxy', true);
@@ -174,7 +174,13 @@ app.post('/api/media/test', async (req, res) => {
     }
     if (source === 'googletv') {
       const host = override?.host ?? saved.googleTv?.host ?? '';
-      return res.json(await googleTv.testConnection(host, { onTargetResolved: persistResolvedHost }));
+      const keepTcpip5555 = override && Object.prototype.hasOwnProperty.call(override, 'keepTcpip5555')
+        ? Boolean(override.keepTcpip5555)
+        : Boolean(saved.googleTv?.keepTcpip5555);
+      return res.json(await googleTv.testConnection(host, {
+        onTargetResolved: persistResolvedHost,
+        keepTcpip5555
+      }));
     }
     return res.status(400).json({ ok: false, error: `Unknown source '${source}'` });
   } catch (err) {
@@ -239,6 +245,7 @@ app.get('/api/media/channels', async (req, res) => {
       host: cfg.googleTv?.host || '',
       captureChannel: cfg.googleTv?.captureChannel || null,
       deepLinks: cfg.googleTv?.deepLinks || {},
+      keepTcpip5555: Boolean(cfg.googleTv?.keepTcpip5555),
       apps: googleTv.listSupportedApps()
     }
   });
@@ -365,8 +372,17 @@ function persistResolvedHost(newTarget) {
   } catch {}
 }
 
+function googleTvOpts(cfg) {
+  return {
+    onTargetResolved: persistResolvedHost,
+    keepTcpip5555: Boolean(cfg?.googleTv?.keepTcpip5555)
+  };
+}
+
 app.get('/api/streamer/discover', async (req, res) => {
-  const result = await googleTv.discoverMdnsServices(1500);
+  const cfg = loadConfig();
+  const host = String(req.query?.host || cfg.googleTv?.host || '').trim();
+  const result = await googleTv.discoverDevices(host);
   res.json({
     ...result,
     adbAvailable: googleTv.hasAdb()
@@ -379,7 +395,7 @@ app.get('/api/streamer/status', async (req, res) => {
   if (!host) {
     return res.json({ ok: true, configured: false, adbAvailable: googleTv.hasAdb(), host: '' });
   }
-  const test = await googleTv.testConnection(host, { onTargetResolved: persistResolvedHost });
+  const test = await googleTv.testConnection(host, googleTvOpts(cfg));
   res.json({
     ...test,
     configured: true,
@@ -402,6 +418,9 @@ app.post('/api/streamer/tcpip5555', async (req, res) => {
   if (!host) return res.status(400).json({ ok: false, error: 'Google TV Streamer IP:Port is required.' });
   try {
     const result = await googleTv.enableTcpip5555(host, { onTargetResolved: persistResolvedHost });
+    if (req.body?.keepTcpip5555 !== undefined) {
+      saveConfig({ googleTv: { keepTcpip5555: Boolean(req.body.keepTcpip5555) } });
+    }
     res.json(result);
   } catch (err) {
     res.status(502).json({ ok: false, error: err.message });
@@ -413,7 +432,7 @@ app.post('/api/streamer/key', async (req, res) => {
   const host = req.body?.host || cfg.googleTv?.host || '';
   if (!host) return res.status(400).json({ ok: false, error: 'Google TV Streamer IP is not configured.' });
   try {
-    const result = await googleTv.sendKey(host, req.body?.key, { onTargetResolved: persistResolvedHost });
+    const result = await googleTv.sendKey(host, req.body?.key, googleTvOpts(cfg));
     res.json(result);
   } catch (err) {
     res.status(502).json({ ok: false, error: err.message });
@@ -425,7 +444,7 @@ app.post('/api/streamer/text', async (req, res) => {
   const host = req.body?.host || cfg.googleTv?.host || '';
   if (!host) return res.status(400).json({ ok: false, error: 'Google TV Streamer IP is not configured.' });
   try {
-    const result = await googleTv.sendText(host, req.body?.text, { onTargetResolved: persistResolvedHost });
+    const result = await googleTv.sendText(host, req.body?.text, googleTvOpts(cfg));
     res.json(result);
   } catch (err) {
     res.status(502).json({ ok: false, error: err.message });
@@ -445,7 +464,7 @@ app.post('/api/streamer/launch', async (req, res) => {
         .find(([k, v]) => v && String(k).trim().toUpperCase() === targetUpper);
       if (matchedEntry) targetUrl = String(matchedEntry[1]).trim();
     }
-    const result = await googleTv.launchApp(host, req.body?.appId, targetUrl, { onTargetResolved: persistResolvedHost });
+    const result = await googleTv.launchApp(host, req.body?.appId, targetUrl, googleTvOpts(cfg));
     res.json(result);
   } catch (err) {
     res.status(502).json({ ok: false, error: err.message });
@@ -497,6 +516,27 @@ app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
 });
 
+let gtvWatchdogTimer = null;
+function startGoogleTvWatchdog() {
+  if (gtvWatchdogTimer) return;
+  const runTick = async () => {
+    try {
+      const cfg = loadConfig();
+      if (!cfg.googleTv?.host || !cfg.googleTv?.keepTcpip5555) return;
+      const res = await googleTv.checkAndMaintainTcpip5555(cfg.googleTv.host, {
+        onTargetResolved: persistResolvedHost
+      });
+      if (res.recovered) {
+        console.log(`[GoogleTV] Watchdog recovered connection after Streamer reboot -> ${res.target}`);
+      }
+    } catch {}
+  };
+  // Check once shortly after boot, then every 5 minutes (lightweight single-port TCP check when :5555 is healthy)
+  setTimeout(runTick, 8000).unref();
+  gtvWatchdogTimer = setInterval(runTick, 5 * 60 * 1000);
+  gtvWatchdogTimer.unref();
+}
+
 function startServer(port, attempt = 0) {
   const server = http.createServer(app);
 
@@ -527,6 +567,7 @@ function startServer(port, attempt = 0) {
         googleTv.warmupMdns();
       }
     } catch {}
+    startGoogleTvWatchdog();
   });
 
   server.listen(port, HOST);

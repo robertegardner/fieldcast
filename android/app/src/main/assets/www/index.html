@@ -25,7 +25,7 @@
         <div class="brand-text">
           <div class="brand-title-row">
             <h1 class="brand-title">FIELDCAST</h1>
-            <span class="version-pill" id="appVersionBadge" title="FieldCast version">v1.5.1</span>
+            <span class="version-pill" id="appVersionBadge" title="FieldCast version">v1.5.2</span>
           </div>
           <span class="brand-sub" id="weekLabel">NFL LIVE</span>
         </div>
@@ -489,7 +489,7 @@
         <div>
           <h2 id="settingsTitle">Homelab Media &amp; Tuner Connections</h2>
           <p class="modal-sub">Saved locally on the FieldCast server in <code>data/config.json</code>. Credentials stay server-side.</p>
-          <div class="settings-version-tag" id="settingsVersionInfo">FieldCast Web v1.5.1</div>
+          <div class="settings-version-tag" id="settingsVersionInfo">FieldCast Web v1.5.2</div>
         </div>
         <button class="icon-btn icon-only" id="closeSettingsBtn" aria-label="Close settings">✕</button>
       </div>
@@ -590,12 +590,12 @@
           <div class="config-section-head">
             <h3>Google TV Streamer (HDMI Capture Control)</h3>
             <div class="btn-row">
-              <button type="button" class="btn-ghost-sm" id="discoverGoogleTvBtn" title="Auto-discover Android TV 14 Wireless Debugging IP:Port via mDNS">Discover</button>
-              <button type="button" class="btn-ghost-sm" id="enableTcpip5555Btn" title="Switch connected Streamer to fixed port 5555 until next reboot">Enable :5555</button>
+              <button type="button" class="btn-ghost-sm" id="discoverGoogleTvBtn" title="Find active ADB port via attached sessions, mDNS, and direct IP port scan">Discover</button>
+              <button type="button" class="btn-ghost-sm" id="enableTcpip5555Btn" title="Switch connected Streamer to fixed port 5555 now">Enable :5555</button>
               <button type="button" class="btn-ghost-sm test-conn-btn" data-test="googletv">Test ADB</button>
             </div>
           </div>
-          <p class="modal-sub">Control a Google TV Streamer feeding an HDMI capture channel (e.g. Channel 0 on Plex/Jellyfin) over LAN ADB. For Android TV 14 Wireless Debugging, click <strong>Discover</strong> (requires <code>HOST_NETWORK=true</code> in <code>.env</code>) or enter the <code>IP:Port</code> from <strong>Wireless debugging</strong> — FieldCast auto-heals port changes across reboots when mDNS is active.</p>
+          <p class="modal-sub">Control a Google TV Streamer feeding an HDMI capture channel (e.g. Channel 0 on Plex/Jellyfin) over LAN ADB. Click <strong>Discover</strong> to find its live port via attached sessions, mDNS, or direct IP TCP port scan (works even if your router blocks mDNS). FieldCast auto-heals dynamic Wireless Debugging port changes across reboots.</p>
           <div class="form-grid-2">
             <label class="field-label">
               <span>Google TV Streamer IP:Port (Wireless Debugging or :5555)</span>
@@ -608,6 +608,10 @@
               </select>
             </label>
           </div>
+          <label class="direct-audio-check" style="margin-top:8px;">
+            <input type="checkbox" id="cfgGoogleTvKeep5555" />
+            <span>Auto-re-enable <code>:5555</code> after Streamer reboot (background watchdog scans the Streamer IP for Wireless Debugging and runs <code>adb tcpip 5555</code>)</span>
+          </label>
           <div class="conn-status" id="statusGoogleTv"></div>
 
           <details class="pair-details" id="deepLinksDetails">

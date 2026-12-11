@@ -41,7 +41,8 @@ function defaultConfig() {
     googleTv: {
       host: (process.env.GOOGLE_TV_HOST || '').trim(),
       captureChannel: null, // e.g. { source: "plex", channelId: "1::0", number: "0", name: "Channel 0" }
-      deepLinks: {} // e.g. { "ESPN": "https://tv.youtube.com/watch/..." }
+      deepLinks: {}, // e.g. { "ESPN": "https://tv.youtube.com/watch/..." }
+      keepTcpip5555: false
     },
     favorites: {
       nfl: [],
@@ -107,7 +108,10 @@ function saveConfig(partial) {
           ? partial.googleTv.captureChannel
           : null)
       : (current.googleTv?.captureChannel || null),
-    deepLinks: mergedDeepLinks
+    deepLinks: mergedDeepLinks,
+    keepTcpip5555: partial.googleTv && Object.prototype.hasOwnProperty.call(partial.googleTv, 'keepTcpip5555')
+      ? Boolean(partial.googleTv.keepTcpip5555)
+      : Boolean(current.googleTv?.keepTcpip5555)
   };
 
   const next = {

@@ -159,6 +159,7 @@ window.MediaController = (function () {
     els.googleTvSection = document.getElementById('googleTvSection');
     els.cfgGoogleTvHost = document.getElementById('cfgGoogleTvHost');
     els.cfgGoogleTvCaptureChannel = document.getElementById('cfgGoogleTvCaptureChannel');
+    els.cfgGoogleTvKeep5555 = document.getElementById('cfgGoogleTvKeep5555');
     els.googleTvDeepLinksGrid = document.getElementById('googleTvDeepLinksGrid');
     els.cfgGoogleTvPairPort = document.getElementById('cfgGoogleTvPairPort');
     els.cfgGoogleTvPairCode = document.getElementById('cfgGoogleTvPairCode');
@@ -1175,12 +1176,17 @@ window.MediaController = (function () {
 
   async function discoverGoogleTv() {
     const statusEl = document.getElementById('statusGoogleTv');
+    const hostVal = (els.cfgGoogleTvHost?.value || '').trim();
+    const hostIp = hostVal.replace(/:\d+$/, '');
     if (statusEl) {
       statusEl.className = 'conn-status';
-      statusEl.textContent = 'Scanning LAN via ADB mDNS for Wireless Debugging devices...';
+      statusEl.textContent = hostIp
+        ? `Checking attached ADB, mDNS, and scanning ${hostIp} for active Wireless Debugging port...`
+        : 'Checking attached ADB and LAN mDNS for Wireless Debugging devices...';
     }
     try {
-      const res = await fetch('/api/streamer/discover');
+      const qs = hostVal ? `?host=${encodeURIComponent(hostVal)}` : '';
+      const res = await fetch(`/api/streamer/discover${qs}`);
       const data = await res.json();
       if (!res.ok || !data.ok) {
         throw new Error(data.error || 'Discovery failed');
@@ -1195,23 +1201,29 @@ window.MediaController = (function () {
       if (!connects.length) {
         if (statusEl) {
           statusEl.className = 'conn-status err';
-          statusEl.textContent = '✕ No Wireless Debugging devices seen via mDNS. Ensure Wireless debugging is ON and run ./deploy-lab.sh --host-network (HOST_NETWORK=true in .env) so Docker receives LAN mDNS broadcasts.';
+          statusEl.textContent = hostIp
+            ? `✕ No active ADB port found on ${hostIp} via mDNS or TCP scan. Check that Wireless debugging is ON in Developer Options.`
+            : '✕ No Wireless Debugging devices seen via mDNS. Enter your Streamer IP (e.g. 192.168.1.75) in the field below and click Discover again to run a direct TCP port scan!';
         }
         return;
       }
 
       // Prefer matching current IP if user already typed one
-      const currentIp = (els.cfgGoogleTvHost?.value || '').trim().replace(/:\d+$/, '');
-      const chosen = connects.find(d => currentIp && d.ip === currentIp) || connects[0];
+      const chosen = connects.find(d => hostIp && d.ip === hostIp) || connects[0];
       if (els.cfgGoogleTvHost) {
         els.cfgGoogleTvHost.value = chosen.target;
       }
+      const viaLabel = chosen.via === 'tcp-scan'
+        ? 'direct TCP port scan'
+        : chosen.via === 'attached'
+          ? 'active ADB session'
+          : 'mDNS';
       if (statusEl) {
         statusEl.className = 'conn-status ok';
         if (connects.length === 1) {
-          statusEl.textContent = `✓ Discovered ${chosen.target} via mDNS! Click Test ADB or Save.`;
+          statusEl.textContent = `✓ Found ${chosen.target} via ${viaLabel}! Click Test ADB or Save.`;
         } else {
-          statusEl.innerHTML = `✓ Discovered ${connects.length} devices: ` + connects.map(d =>
+          statusEl.innerHTML = `✓ Found ${connects.length} targets: ` + connects.map(d =>
             `<button type="button" class="ch-btn" data-pick-gtv="${escapeHtml(d.target)}" style="margin-left:4px;">${escapeHtml(d.target)}</button>`
           ).join('');
           statusEl.querySelectorAll('[data-pick-gtv]').forEach(btn => {
@@ -1236,7 +1248,7 @@ window.MediaController = (function () {
     if (!host) {
       if (statusEl) {
         statusEl.className = 'conn-status err';
-        statusEl.textContent = '✕ Enter your current Wireless Debugging IP:Port first (or click Discover).';
+        statusEl.textContent = '✕ Enter your Google TV Streamer IP (or IP:Port) first.';
       }
       return;
     }
@@ -1245,10 +1257,12 @@ window.MediaController = (function () {
       statusEl.textContent = 'Switching Streamer ADB to fixed port 5555...';
     }
     try {
+      // Automatically turn on the auto-re-enable watchdog checkbox when user explicitly requests :5555
+      if (els.cfgGoogleTvKeep5555) els.cfgGoogleTvKeep5555.checked = true;
       const res = await fetch('/api/streamer/tcpip5555', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ host })
+        body: JSON.stringify({ host, keepTcpip5555: true })
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
@@ -1259,7 +1273,9 @@ window.MediaController = (function () {
       }
       if (statusEl) {
         statusEl.className = 'conn-status ok';
-        statusEl.textContent = `✓ Switched Streamer to ${data.target} (active until next Streamer reboot). Click Save!`;
+        statusEl.textContent = data.alreadyOn5555
+          ? `✓ Already connected on ${data.target} (auto-re-enable after reboot enabled). Click Save!`
+          : `✓ Switched Streamer to ${data.target} & enabled auto-re-enable watchdog. Click Save!`;
       }
     } catch (err) {
       if (statusEl) {
@@ -1825,6 +1841,7 @@ window.MediaController = (function () {
       els.cfgHdhrUrl.value = cfg.hdhomerun?.url || '';
       els.cfgM3uUrl.value = cfg.m3u?.url || '';
       if (els.cfgGoogleTvHost) els.cfgGoogleTvHost.value = cfg.googleTv?.host || '';
+      if (els.cfgGoogleTvKeep5555) els.cfgGoogleTvKeep5555.checked = Boolean(cfg.googleTv?.keepTcpip5555);
       renderCaptureChannelSelect(cfg.googleTv?.captureChannel || googleTvMeta.captureChannel || null);
       renderDeepLinksForm(cfg.googleTv?.deepLinks || googleTvMeta.deepLinks || {});
       networkBindings = cfg.networkBindings || networkBindings || {};
@@ -1832,6 +1849,7 @@ window.MediaController = (function () {
       if (els.cfgStreamingFallback) els.cfgStreamingFallback.value = streamingFallback;
       renderNetworkBindingsForm(networkBindings, focusNetwork);
     } catch {
+      if (els.cfgGoogleTvKeep5555) els.cfgGoogleTvKeep5555.checked = Boolean(googleTvMeta.keepTcpip5555);
       renderCaptureChannelSelect(googleTvMeta.captureChannel || null);
       renderDeepLinksForm(googleTvMeta.deepLinks || {});
       if (els.cfgStreamingFallback) els.cfgStreamingFallback.value = streamingFallback;
@@ -1920,6 +1938,7 @@ window.MediaController = (function () {
       googleTv: {
         host: els.cfgGoogleTvHost ? els.cfgGoogleTvHost.value.trim() : (googleTvMeta.host || ''),
         captureChannel,
+        keepTcpip5555: els.cfgGoogleTvKeep5555 ? Boolean(els.cfgGoogleTvKeep5555.checked) : Boolean(googleTvMeta.keepTcpip5555),
         ...(els.googleTvDeepLinksGrid ? { deepLinks } : {})
       },
       streamingFallback: els.cfgStreamingFallback ? els.cfgStreamingFallback.value : streamingFallback,
