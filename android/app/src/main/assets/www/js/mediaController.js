@@ -243,6 +243,7 @@ window.MediaController = (function () {
       const remoteInput = document.getElementById('cfgRemoteServerUrl');
       const keepOnCheck = document.getElementById('cfgKeepScreenOn');
       const badge = document.getElementById('androidModeBadge');
+      const importBtn = document.getElementById('importStandaloneFavsBtn');
 
       section?.classList.remove('hidden');
       try {
@@ -250,6 +251,17 @@ window.MediaController = (function () {
         if (remoteInput) remoteInput.value = currentRemote;
         if (badge) badge.textContent = currentRemote ? 'REMOTE LAB' : 'STANDALONE';
         if (keepOnCheck) keepOnCheck.checked = Boolean(window.FieldCastAndroid.getKeepScreenOn());
+
+        if (currentRemote && importBtn && typeof window.FieldCastAndroid.getStandaloneFavoritesJson === 'function') {
+          const raw = window.FieldCastAndroid.getStandaloneFavoritesJson();
+          const parsed = raw ? JSON.parse(raw) : null;
+          const favObj = parsed?.favorites || {};
+          const count = Object.values(favObj).reduce((acc, arr) => acc + (Array.isArray(arr) ? arr.length : 0), 0);
+          if (count > 0) {
+            importBtn.textContent = `★ Push ${count} Standalone Favorite${count === 1 ? '' : 's'} → Server`;
+            importBtn.classList.remove('hidden');
+          }
+        }
       } catch {
         // Ignore bridge init error
       }
@@ -275,6 +287,17 @@ window.MediaController = (function () {
         try {
           window.FieldCastAndroid.setRemoteServerUrl('');
         } catch {}
+      });
+
+      importBtn?.addEventListener('click', async () => {
+        if (window.FieldCastApp && typeof window.FieldCastApp.importStandaloneFavorites === 'function') {
+          const imported = await window.FieldCastApp.importStandaloneFavorites();
+          if (imported > 0) {
+            toastCb(`Synced ${imported} favorite team${imported === 1 ? '' : 's'} to server!`);
+          } else {
+            toastCb('Server already has all of your standalone favorites.');
+          }
+        }
       });
     }
   }

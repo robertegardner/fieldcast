@@ -240,6 +240,7 @@ function serveHlsFile(req, res) {
     res.setHeader('Content-Type', 'video/mp2t');
     res.setHeader('Cache-Control', 'no-cache');
   }
+  res.setHeader('X-Accel-Buffering', 'no');
 
   const stream = fs.createReadStream(filePath);
   stream.on('error', () => {
@@ -299,6 +300,7 @@ function handleAudioTranscodeProxy(req, res) {
     res.setHeader('Content-Type', 'audio/mpeg');
     res.setHeader('Cache-Control', 'no-cache, no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Accel-Buffering', 'no');
     res.write(firstChunk);
     proc.stdout.pipe(res);
   });

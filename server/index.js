@@ -31,9 +31,10 @@ if (fs.existsSync(envPath)) {
 }
 
 const pkg = require('../package.json');
-const APP_VERSION = pkg.version || '1.4.0';
+const APP_VERSION = pkg.version || '1.4.1';
 
 const app = express();
+app.set('trust proxy', true);
 const PREFERRED_PORT = Number(process.env.PORT || 3000);
 const MAX_PORT_ATTEMPTS = 100;
 const HOST = process.env.HOST || '0.0.0.0';

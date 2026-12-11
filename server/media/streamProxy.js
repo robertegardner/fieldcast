@@ -109,6 +109,7 @@ async function handleHlsProxy(req, res) {
       const rewritten = rewriteM3u8Manifest(text, finalUrl, source);
       res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
       res.setHeader('Cache-Control', 'no-cache, no-store');
+      res.setHeader('X-Accel-Buffering', 'no');
       return res.status(200).send(rewritten);
     }
 
@@ -118,6 +119,7 @@ async function handleHlsProxy(req, res) {
     const contentLength = upstream.headers.get('content-length');
     if (contentLength) res.setHeader('Content-Length', contentLength);
     res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('X-Accel-Buffering', 'no');
 
     if (!upstream.body) return res.end();
     const nodeStream = Readable.fromWeb(upstream.body);
@@ -170,6 +172,7 @@ async function handleDirectStreamProxy(req, res) {
     res.setHeader('Content-Type', ct);
     res.setHeader('Cache-Control', 'no-cache, no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Accel-Buffering', 'no');
 
     if (!upstream.body) return res.end();
     const nodeStream = Readable.fromWeb(upstream.body);

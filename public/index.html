@@ -25,7 +25,7 @@
         <div class="brand-text">
           <div class="brand-title-row">
             <h1 class="brand-title">FIELDCAST</h1>
-            <span class="version-pill" id="appVersionBadge" title="FieldCast version">v1.4.0</span>
+            <span class="version-pill" id="appVersionBadge" title="FieldCast version">v1.4.1</span>
           </div>
           <span class="brand-sub" id="weekLabel">NFL LIVE</span>
         </div>
@@ -479,7 +479,7 @@
         <div>
           <h2 id="settingsTitle">Homelab Media &amp; Tuner Connections</h2>
           <p class="modal-sub">Saved locally on the FieldCast server in <code>data/config.json</code>. Credentials stay server-side.</p>
-          <div class="settings-version-tag" id="settingsVersionInfo">FieldCast Web v1.4.0</div>
+          <div class="settings-version-tag" id="settingsVersionInfo">FieldCast Web v1.4.1</div>
         </div>
         <button class="icon-btn icon-only" id="closeSettingsBtn" aria-label="Close settings">✕</button>
       </div>
@@ -491,11 +491,11 @@
             <h3>Chromebook App Engine</h3>
             <span class="broadcast-chip" id="androidModeBadge">STANDALONE</span>
           </div>
-          <p class="modal-sub">By default FieldCast runs its own built-in ESPN &amp; tuner proxy right on your Chromebook. Optionally point it to a Docker FieldCast server on your LAN to share settings across devices.</p>
+          <p class="modal-sub">By default FieldCast runs its own built-in ESPN &amp; tuner proxy right on your Chromebook. Point it to your FieldCast Docker or Nginx Proxy Manager URL (<code>https://fieldcast.yourdomain.com</code>) to share favorites, tuners, and Google TV Streamer control across devices.</p>
           <div class="form-grid-2">
             <label class="field-label">
               <span>Remote FieldCast Lab URL (leave blank for standalone)</span>
-              <input type="url" id="cfgRemoteServerUrl" placeholder="http://192.168.1.10:3000" />
+              <input type="url" id="cfgRemoteServerUrl" placeholder="https://fieldcast.yourdomain.com or http://192.168.1.10:3000" />
             </label>
             <label class="field-label" style="justify-content:flex-end;">
               <span class="checkbox-inline" style="padding:7px 0;">
@@ -506,6 +506,7 @@
           <div class="btn-row">
             <button class="btn-ghost-sm" id="applyRemoteServerBtn">Apply Server Mode</button>
             <button class="btn-ghost-sm" id="useStandaloneBtn">Use Built-In Standalone</button>
+            <button class="btn-ghost-sm hidden" id="importStandaloneFavsBtn">★ Import Standalone Favorites → Server</button>
           </div>
         </div>
 

@@ -9,7 +9,7 @@
  */
 
 (function () {
-  const WEB_UI_VERSION = '1.4.0';
+  const WEB_UI_VERSION = '1.4.1';
 
   const COLLEGE_SPORTS = new Set(['ncaam', 'ncaaw']);
   const BASKETBALL_SPORTS = new Set(['ncaam', 'ncaaw', 'nba']);
@@ -228,6 +228,70 @@
     syncSportButtons();
   }
 
+  async function syncFavoritesFromServer() {
+    try {
+      const res = await fetch('/api/preferences');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!data || !data.favorites) return;
+      const merged = { nfl: [], mlb: [], ncaam: [], ncaaw: [], nba: [], ...data.favorites };
+      if (JSON.stringify(merged) !== JSON.stringify(state.favorites)) {
+        state.favorites = merged;
+        try {
+          localStorage.setItem('fieldcast_prefs_v1', JSON.stringify({
+            favorites: state.favorites,
+            preferences: { defaultSport: state.sport }
+          }));
+        } catch {}
+        updateFavoritesBadge();
+        applyDelayedRender();
+        if (!document.getElementById('gameFinderModal')?.classList.contains('hidden')) {
+          renderGameFinder();
+        }
+        if (!document.getElementById('favoritesModal')?.classList.contains('hidden')) {
+          renderFavoritesModal();
+        }
+      }
+    } catch {}
+  }
+
+  async function importStandaloneFavorites() {
+    if (!window.FieldCastAndroid || typeof window.FieldCastAndroid.getStandaloneFavoritesJson !== 'function') {
+      return 0;
+    }
+    try {
+      const raw = window.FieldCastAndroid.getStandaloneFavoritesJson();
+      const parsed = raw ? JSON.parse(raw) : null;
+      const srcFavs = parsed?.favorites || {};
+      let addedCount = 0;
+      for (const sport of Object.keys(state.favorites)) {
+        const incoming = Array.isArray(srcFavs[sport]) ? srcFavs[sport] : [];
+        const existing = getFavList(sport);
+        const existingIds = new Set(existing.map(t => String(t.id)));
+        for (const t of incoming) {
+          if (t && t.id && !existingIds.has(String(t.id))) {
+            existing.push(t);
+            existingIds.add(String(t.id));
+            addedCount++;
+          }
+        }
+      }
+      if (addedCount > 0) {
+        updateFavoritesBadge();
+        await persistPreferences();
+        applyDelayedRender();
+      }
+      return addedCount;
+    } catch {
+      return 0;
+    }
+  }
+
+  window.FieldCastApp = {
+    importStandaloneFavorites,
+    syncFavoritesFromServer
+  };
+
   async function persistPreferences() {
     const payload = {
       favorites: state.favorites,
@@ -237,11 +301,14 @@
       localStorage.setItem('fieldcast_prefs_v1', JSON.stringify(payload));
     } catch {}
     try {
-      await fetch('/api/preferences', {
+      const res = await fetch('/api/preferences', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
+      if (!res.ok) {
+        console.warn('[FieldCast] Failed saving preferences to server:', res.status);
+      }
     } catch {}
   }
 
@@ -1705,6 +1772,11 @@
     await loadPreferences();
     await pollData();
     pollTimer = setInterval(pollData, 5000);
+    setInterval(syncFavoritesFromServer, 20000);
+    window.addEventListener('focus', syncFavoritesFromServer);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) syncFavoritesFromServer();
+    });
   }
 
   document.addEventListener('DOMContentLoaded', boot);
