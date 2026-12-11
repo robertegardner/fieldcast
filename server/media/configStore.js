@@ -41,6 +41,16 @@ function defaultConfig() {
     googleTv: {
       host: (process.env.GOOGLE_TV_HOST || '').trim(),
       captureChannel: null // e.g. { source: "plex", channelId: "1::0", number: "0", name: "Channel 0" }
+    },
+    favorites: {
+      nfl: [],
+      mlb: [],
+      ncaam: [],
+      ncaaw: [],
+      nba: []
+    },
+    preferences: {
+      defaultSport: 'nfl'
     }
   };
 }
@@ -58,7 +68,9 @@ function loadConfig() {
         presets: Array.isArray(file.presets) ? file.presets : base.presets,
         networkBindings: { ...base.networkBindings, ...(file.networkBindings || {}) },
         streamingFallback: file.streamingFallback || base.streamingFallback,
-        googleTv: { ...base.googleTv, ...(file.googleTv || {}) }
+        googleTv: { ...base.googleTv, ...(file.googleTv || {}) },
+        favorites: { ...base.favorites, ...(file.favorites || {}) },
+        preferences: { ...base.preferences, ...(file.preferences || {}) }
       };
     }
   } catch (err) {
@@ -118,7 +130,13 @@ function saveConfig(partial) {
       return merged;
     })(),
     streamingFallback: nextFallback,
-    googleTv: nextGoogleTv
+    googleTv: nextGoogleTv,
+    favorites: partial.favorites
+      ? { ...current.favorites, ...partial.favorites }
+      : current.favorites,
+    preferences: partial.preferences
+      ? { ...current.preferences, ...partial.preferences }
+      : current.preferences
   };
 
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -153,8 +171,29 @@ function getSafeConfigForClient() {
   };
 }
 
+function getPreferences() {
+  const cfg = loadConfig();
+  return {
+    favorites: cfg.favorites,
+    preferences: cfg.preferences
+  };
+}
+
+function savePreferences(partial) {
+  const saved = saveConfig({
+    favorites: partial.favorites,
+    preferences: partial.preferences
+  });
+  return {
+    favorites: saved.favorites,
+    preferences: saved.preferences
+  };
+}
+
 module.exports = {
   loadConfig,
   saveConfig,
-  getSafeConfigForClient
+  getSafeConfigForClient,
+  getPreferences,
+  savePreferences
 };

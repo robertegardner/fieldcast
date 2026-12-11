@@ -534,11 +534,44 @@ async function getGameSummary(eventId, { mode = 'live' } = {}) {
   }
 }
 
+let nflTeamsCache = { fetchedAt: 0, data: null };
+
+async function getTeams() {
+  const now = Date.now();
+  if (nflTeamsCache.data && (now - nflTeamsCache.fetchedAt) < 12 * 60 * 60 * 1000) {
+    return nflTeamsCache.data;
+  }
+  const raw = await fetchJson(`${ESPN_BASE}/teams?limit=50`);
+  const list = raw.sports?.[0]?.leagues?.[0]?.teams || [];
+  const teams = list.map(entry => {
+    const t = entry.team || entry;
+    return {
+      id: String(t.id || ''),
+      sport: 'nfl',
+      abbreviation: t.abbreviation || '',
+      displayName: t.displayName || t.shortDisplayName || t.name || '',
+      shortDisplayName: t.shortDisplayName || t.name || '',
+      name: t.name || '',
+      location: t.location || '',
+      color: ensureHex(t.color, '#334155'),
+      alternateColor: ensureHex(t.alternateColor, '#e2e8f0'),
+      logo: t.logos?.[0]?.href || t.logo || '',
+      conference: ''
+    };
+  }).filter(t => t.id && t.displayName);
+  teams.sort((a, b) => a.displayName.localeCompare(b.displayName));
+  const data = { sport: 'nfl', conferences: [], teams };
+  nflTeamsCache = { fetchedAt: now, data };
+  return data;
+}
+
 module.exports = {
   id: 'nfl',
   name: 'NFL',
   displayName: 'NFL Football',
+  sportType: 'football',
   supported: true,
   getScoreboard,
-  getGameSummary
+  getGameSummary,
+  getTeams
 };

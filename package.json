@@ -1,7 +1,7 @@
 {
   "name": "fieldcast",
-  "version": "1.3.0",
-  "description": "Self-hosted live sports graphical tracker (NFL & NCAA Basketball) with local Plex, Jellyfin, HDHomeRun, and live audio/radio tuner integration",
+  "version": "1.4.0",
+  "description": "Self-hosted multi-sport live broadcast tracker (NFL, MLB, NCAA Basketball, NBA) with favorites, Plex, Jellyfin, HDHomeRun, streaming launcher, and Google TV Streamer ADB control",
   "main": "server/index.js",
   "type": "commonjs",
   "scripts": {

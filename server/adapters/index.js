@@ -1,17 +1,49 @@
 const nfl = require('./nfl');
-const ncaab = require('./ncaab');
+const mlb = require('./mlb');
+const { createBasketballAdapter } = require('./basketball');
+
+const ncaam = createBasketballAdapter({
+  id: 'ncaam',
+  leaguePath: 'mens-college-basketball',
+  name: 'NCAAM',
+  displayName: "NCAA Men's Basketball",
+  isCollege: true,
+  periodsPerGame: 2
+});
+
+const ncaaw = createBasketballAdapter({
+  id: 'ncaaw',
+  leaguePath: 'womens-college-basketball',
+  name: 'NCAAW',
+  displayName: "NCAA Women's Basketball",
+  isCollege: true,
+  periodsPerGame: 4
+});
+
+const nba = createBasketballAdapter({
+  id: 'nba',
+  leaguePath: 'nba',
+  name: 'NBA',
+  displayName: 'NBA Basketball',
+  isCollege: false,
+  periodsPerGame: 4
+});
 
 const adapters = {
   nfl,
-  ncaab
+  mlb,
+  ncaam,
+  ncaab: ncaam,
+  ncaaw,
+  nba
 };
 
 const registryMeta = [
   { id: 'nfl', name: 'NFL', displayName: 'NFL Football', sportType: 'football', supported: true },
-  { id: 'ncaab', name: 'NCAAB', displayName: 'NCAA Basketball', sportType: 'basketball', supported: true },
-  { id: 'cfb', name: 'NCAAF', displayName: 'College Football', sportType: 'football', supported: false, comingSoon: true },
-  { id: 'nba', name: 'NBA', displayName: 'NBA Basketball', sportType: 'basketball', supported: false, comingSoon: true },
-  { id: 'mlb', name: 'MLB', displayName: 'MLB Baseball', sportType: 'baseball', supported: false, comingSoon: true },
+  { id: 'mlb', name: 'MLB', displayName: 'MLB Baseball', sportType: 'baseball', supported: true },
+  { id: 'ncaam', name: 'NCAAM', displayName: "NCAA Men's Basketball", sportType: 'basketball', isCollege: true, supported: true },
+  { id: 'ncaaw', name: 'NCAAW', displayName: "NCAA Women's Basketball", sportType: 'basketball', isCollege: true, supported: true },
+  { id: 'nba', name: 'NBA', displayName: 'NBA Basketball', sportType: 'basketball', supported: true },
   { id: 'nhl', name: 'NHL', displayName: 'NHL Hockey', sportType: 'hockey', supported: false, comingSoon: true }
 ];
 

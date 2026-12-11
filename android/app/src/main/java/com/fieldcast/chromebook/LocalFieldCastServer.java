@@ -32,7 +32,7 @@ import java.util.concurrent.Executors;
 public class LocalFieldCastServer {
     private final Context context;
     private final EspnNflService nflService;
-    private final EspnNcaabService ncaabService;
+    private final EspnMultiSportService multiSportService;
     private final MediaTunerService mediaService;
     private final ExecutorService pool = Executors.newCachedThreadPool();
 
@@ -43,7 +43,7 @@ public class LocalFieldCastServer {
     public LocalFieldCastServer(Context context) {
         this.context = context.getApplicationContext();
         this.nflService = new EspnNflService();
-        this.ncaabService = new EspnNcaabService();
+        this.multiSportService = new EspnMultiSportService();
         this.mediaService = new MediaTunerService(this.context);
     }
 
@@ -130,7 +130,7 @@ public class LocalFieldCastServer {
     private void route(String method, String path, Map<String, String> query,
                        Map<String, String> reqHeaders, byte[] body, OutputStream out) throws Exception {
         if ("/api/health".equals(path)) {
-            String appVer = "1.3.0";
+            String appVer = "1.4.0";
             try {
                 appVer = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
             } catch (Exception ignored) {}
@@ -147,55 +147,59 @@ public class LocalFieldCastServer {
         if ("/api/sports".equals(path)) {
             JSONArray sp = new JSONArray()
                 .put(new JSONObject().put("id", "nfl").put("name", "NFL").put("sportType", "football").put("supported", true))
-                .put(new JSONObject().put("id", "ncaab").put("name", "NCAAB").put("sportType", "basketball").put("supported", true));
+                .put(new JSONObject().put("id", "mlb").put("name", "MLB").put("sportType", "baseball").put("supported", true))
+                .put(new JSONObject().put("id", "ncaam").put("name", "NCAAM").put("sportType", "basketball").put("supported", true))
+                .put(new JSONObject().put("id", "ncaaw").put("name", "NCAAW").put("sportType", "basketball").put("supported", true))
+                .put(new JSONObject().put("id", "nba").put("name", "NBA").put("sportType", "basketball").put("supported", true));
             sendJson(out, 200, new JSONObject().put("sports", sp).toString());
             return;
         }
 
-        if ("/api/sports/nfl/scoreboard".equals(path)) {
-            try {
+        if ("/api/preferences".equals(path)) {
+            if ("GET".equals(method)) {
+                sendJson(out, 200, mediaService.getPreferences().toString());
+            } else if ("PUT".equals(method)) {
+                JSONObject payload = new JSONObject(new String(body, StandardCharsets.UTF_8));
+                JSONObject saved = mediaService.savePreferences(payload);
+                sendJson(out, 200, saved.put("ok", true).toString());
+            }
+            return;
+        }
+
+        if (path.startsWith("/api/sports/")) {
+            String rest = path.substring("/api/sports/".length());
+            String[] segs = rest.split("/");
+            if (segs.length >= 2) {
+                String sport = segs[0].toLowerCase(Locale.ROOT);
+                if ("ncaab".equals(sport)) sport = "ncaam";
+                String action = segs[1];
                 String mode = "demo".equals(query.get("mode")) ? "demo" : "live";
-                JSONObject sb = nflService.getScoreboard(mode, query.get("dates"));
-                sendJson(out, 200, sb.toString());
-            } catch (Exception e) {
-                sendJson(out, 502, new JSONObject().put("error", e.getMessage()).toString());
+                String dates = query.get("dates");
+                try {
+                    if ("teams".equals(action)) {
+                        sendJson(out, 200, multiSportService.getTeams(sport).toString());
+                        return;
+                    }
+                    if ("scoreboard".equals(action)) {
+                        JSONObject sb = "nfl".equals(sport)
+                            ? nflService.getScoreboard(mode, dates)
+                            : multiSportService.getScoreboard(sport, mode, dates);
+                        sendJson(out, 200, sb.toString());
+                        return;
+                    }
+                    if ("games".equals(action) && segs.length >= 3) {
+                        String eventId = segs[2];
+                        JSONObject sum = "nfl".equals(sport)
+                            ? nflService.getGameSummary(eventId, mode)
+                            : multiSportService.getGameSummary(sport, eventId, mode, dates);
+                        sendJson(out, 200, sum.toString());
+                        return;
+                    }
+                } catch (Exception e) {
+                    sendJson(out, 502, new JSONObject().put("error", e.getMessage()).toString());
+                    return;
+                }
             }
-            return;
-        }
-
-        if (path.startsWith("/api/sports/nfl/games/")) {
-            String eventId = path.substring("/api/sports/nfl/games/".length());
-            String mode = "demo".equals(query.get("mode")) ? "demo" : "live";
-            try {
-                JSONObject sum = nflService.getGameSummary(eventId, mode);
-                sendJson(out, 200, sum.toString());
-            } catch (Exception e) {
-                sendJson(out, 502, new JSONObject().put("error", e.getMessage()).toString());
-            }
-            return;
-        }
-
-        if ("/api/sports/ncaab/scoreboard".equals(path)) {
-            try {
-                String mode = "demo".equals(query.get("mode")) ? "demo" : "live";
-                JSONObject sb = ncaabService.getScoreboard(mode, query.get("dates"));
-                sendJson(out, 200, sb.toString());
-            } catch (Exception e) {
-                sendJson(out, 502, new JSONObject().put("error", e.getMessage()).toString());
-            }
-            return;
-        }
-
-        if (path.startsWith("/api/sports/ncaab/games/")) {
-            String eventId = path.substring("/api/sports/ncaab/games/".length());
-            String mode = "demo".equals(query.get("mode")) ? "demo" : "live";
-            try {
-                JSONObject sum = ncaabService.getGameSummary(eventId, mode);
-                sendJson(out, 200, sum.toString());
-            } catch (Exception e) {
-                sendJson(out, 502, new JSONObject().put("error", e.getMessage()).toString());
-            }
-            return;
         }
 
         if ("/api/media/config".equals(path)) {

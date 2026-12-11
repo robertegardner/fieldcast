@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FieldCast — Live Sports Broadcast & Homelab Tuner Studio</title>
-  <meta name="description" content="Real-time graphical NFL field tracker with local Plex, Jellyfin, HDHomeRun, and live audio/radio sync integration." />
+  <meta name="description" content="Real-time graphical NFL, NCAA Basketball, and NBA tracker with favorite teams, smart game discovery, and local Plex, Jellyfin, HDHomeRun, and live audio/radio sync." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -25,7 +25,7 @@
         <div class="brand-text">
           <div class="brand-title-row">
             <h1 class="brand-title">FIELDCAST</h1>
-            <span class="version-pill" id="appVersionBadge" title="FieldCast version">v1.3.0</span>
+            <span class="version-pill" id="appVersionBadge" title="FieldCast version">v1.4.0</span>
           </div>
           <span class="brand-sub" id="weekLabel">NFL LIVE</span>
         </div>
@@ -33,9 +33,10 @@
 
       <div class="sport-selector" role="group" aria-label="Sport">
         <button class="sport-btn active" data-sport="nfl" id="sportNflBtn">NFL</button>
-        <button class="sport-btn" data-sport="ncaab" id="sportNcaabBtn">NCAAB</button>
-        <button class="sport-btn disabled" disabled title="Coming next">NCAAF</button>
-        <button class="sport-btn disabled" disabled title="Coming soon">NBA</button>
+        <button class="sport-btn" data-sport="mlb" id="sportMlbBtn" title="MLB Baseball">MLB</button>
+        <button class="sport-btn" data-sport="ncaam" id="sportNcaamBtn" title="NCAA Men's Basketball (All D1)">NCAAM</button>
+        <button class="sport-btn" data-sport="ncaaw" id="sportNcaawBtn" title="NCAA Women's Basketball (All D1)">NCAAW</button>
+        <button class="sport-btn" data-sport="nba" id="sportNbaBtn" title="NBA Basketball">NBA</button>
       </div>
     </div>
 
@@ -44,7 +45,7 @@
         <span class="mode-key">1</span> Gamecast
       </button>
       <button class="mode-tab" data-layout="redzone" id="modeRedzoneBtn" title="Multi-Game Wall (Key: 2)">
-        <span class="mode-key">2</span> <span id="modeWallLabel">RedZone Wall</span>
+        <span class="mode-key">2</span> <span id="wallModeLabel">RedZone Wall</span>
       </button>
       <button class="mode-tab" data-layout="tv" id="modeTvBtn" title="Living Room TV / Wallboard Mode (Key: 3)">
         <span class="mode-key">3</span> TV Mode
@@ -52,7 +53,7 @@
     </nav>
 
     <div class="topbar-right">
-      <div class="feed-mode-toggle" title="Switch between live ESPN public data and ticking Sunday storm simulation">
+      <div class="feed-mode-toggle" title="Switch between live ESPN public data and ticking simulation">
         <button class="feed-btn active" id="feedLiveBtn" data-mode="live">
           <span class="live-dot" id="liveDot"></span> LIVE
         </button>
@@ -62,6 +63,12 @@
       <div class="sync-status-chip hidden" id="headerSyncChip" title="Active stream/data sync offset">
         <span id="headerSyncText">SYNC 0s</span>
       </div>
+
+      <button class="icon-btn fav-header-btn" id="openFavoritesBtn" title="Manage Favorite Teams (Key: S)">
+        <span class="star-glyph">★</span>
+        <span>Favorites</span>
+        <span class="fav-count-pill" id="favHeaderCount">0</span>
+      </button>
 
       <button class="icon-btn" id="openTunersBtn" title="Configure Plex, Jellyfin, HDHomeRun & Radio">
         <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7">
@@ -81,10 +88,50 @@
     </div>
   </header>
 
-  <!-- LIVE SCOREBOARD TICKER STRIP -->
-  <section class="ticker-strip" id="tickerStrip" aria-label="Live NFL Games">
+  <!-- SMART GAME SELECTION & FILTER BAR + LIVE TICKER -->
+  <section class="ticker-strip" id="tickerStrip" aria-label="Game Selection and Live Scoreboard">
+    <div class="game-filter-bar" id="gameFilterBar">
+      <div class="filter-search-wrap">
+        <input type="search" id="gameSearchInput" class="filter-search-input"
+               placeholder="Search team, school, conf, TV... (/)" aria-label="Search games" />
+      </div>
+
+      <div class="filter-pills" role="group" aria-label="Game status filter">
+        <button class="filter-pill active" data-filter="all" id="fpAll">All</button>
+        <button class="filter-pill" data-filter="favorites" id="fpFavorites">★ Favs</button>
+        <button class="filter-pill" data-filter="live" id="fpLive">Live</button>
+        <button class="filter-pill hidden" data-filter="ranked" id="fpRanked">Top 25</button>
+        <button class="filter-pill" data-filter="pre" id="fpPre">Upcoming</button>
+        <button class="filter-pill" data-filter="post" id="fpPost">Final</button>
+      </div>
+
+      <select id="confFilterSelect" class="filter-select hidden" aria-label="Filter by conference">
+        <option value="all">All Conferences</option>
+      </select>
+
+      <select id="networkFilterSelect" class="filter-select" aria-label="Filter by TV network">
+        <option value="all">All TV Networks</option>
+      </select>
+
+      <div class="date-stepper hidden" id="dateStepper" title="Browse previous or upcoming game slates">
+        <button class="date-btn" id="datePrevBtn" title="Previous day">◀</button>
+        <button class="date-btn date-label-btn" id="dateTodayBtn" title="Jump to Today">Today</button>
+        <button class="date-btn" id="dateNextBtn" title="Next day">▶</button>
+      </div>
+
+      <button class="browse-games-btn" id="openGameFinderBtn" title="Open Full-Slate Game Finder (Key: G)">
+        <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8">
+          <rect x="2.5" y="3" width="6" height="6" rx="1.2"/>
+          <rect x="11.5" y="3" width="6" height="6" rx="1.2"/>
+          <rect x="2.5" y="11" width="6" height="6" rx="1.2"/>
+          <rect x="11.5" y="11" width="6" height="6" rx="1.2"/>
+        </svg>
+        <span id="browseGamesLabel">All Games</span>
+      </button>
+    </div>
+
     <div class="ticker-scroll" id="tickerGames">
-      <div class="ticker-loading">Loading NFL scoreboard...</div>
+      <div class="ticker-loading">Loading live scoreboard...</div>
     </div>
   </section>
 
@@ -103,7 +150,9 @@
             <img class="team-logo" id="sbAwayLogo" alt="" />
             <div class="team-meta">
               <div class="team-name-row">
+                <span class="rank-badge hidden" id="sbAwayRank"></span>
                 <span class="team-abbr" id="sbAwayAbbr">---</span>
+                <button class="star-btn" id="sbAwayFavBtn" title="Favorite / Unfavorite team" aria-label="Toggle away team favorite">☆</button>
                 <span class="poss-ball hidden" id="sbAwayPoss" title="Possession">●</span>
               </div>
               <div class="team-sub-row">
@@ -135,6 +184,8 @@
             <div class="team-meta right">
               <div class="team-name-row">
                 <span class="poss-ball hidden" id="sbHomePoss" title="Possession">●</span>
+                <button class="star-btn" id="sbHomeFavBtn" title="Favorite / Unfavorite team" aria-label="Toggle home team favorite">☆</button>
+                <span class="rank-badge hidden" id="sbHomeRank"></span>
                 <span class="team-abbr" id="sbHomeAbbr">---</span>
               </div>
               <div class="team-sub-row">
@@ -147,7 +198,7 @@
           </div>
         </div>
 
-        <!-- HERO GRAPHICAL NFL FIELD -->
+        <!-- HERO GRAPHICAL FIELD / COURT STAGE -->
         <div class="field-stage" id="fieldStage">
           <div class="field-canvas-wrap" id="heroFieldContainer"></div>
 
@@ -157,11 +208,11 @@
             <span class="banner-detail" id="bannerDetail"></span>
           </div>
 
-          <!-- Field Footer Callout (Last Play + Quarter Linescores) -->
+          <!-- Field Footer Callout (Last Play + Quarter/Half Linescores) -->
           <div class="field-footer">
             <div class="last-play-bar">
               <span class="last-play-tag" id="lastPlayTag">LAST PLAY</span>
-              <p class="last-play-text" id="lastPlayText">Waiting for snap...</p>
+              <p class="last-play-text" id="lastPlayText">Waiting for action...</p>
             </div>
             <div class="linescore-mini" id="linescoreMini"></div>
           </div>
@@ -306,11 +357,11 @@
           </section>
         </div>
 
-        <!-- PLAY-BY-PLAY & DRIVE INSPECTOR -->
+        <!-- PLAY-BY-PLAY & DRIVE / PERIOD INSPECTOR -->
         <section class="pbp-panel" id="pbpPanel">
           <div class="pbp-header">
             <h2 class="pbp-title">Play-by-Play</h2>
-            <select id="driveSelect" class="drive-select" aria-label="Select Drive"></select>
+            <select id="driveSelect" class="drive-select" aria-label="Select Drive or Period"></select>
           </div>
           <div class="drive-summary-strip" id="driveSummaryStrip"></div>
           <div class="pbp-list" id="pbpList"></div>
@@ -319,7 +370,7 @@
     </section>
 
     <!-- ============================================ -->
-    <!-- VIEW 2: MULTI-GAME REDZONE WALL              -->
+    <!-- VIEW 2: MULTI-GAME / REDZONE WALL            -->
     <!-- ============================================ -->
     <section class="redzone-view hidden" id="redzoneView">
       <div class="redzone-toolbar">
@@ -328,6 +379,9 @@
           <span class="redzone-count" id="redzoneCount">0 Live Games</span>
         </div>
         <div class="redzone-controls">
+          <label class="checkbox-inline">
+            <input type="checkbox" id="rzOnlyFavsToggle" /> ★ Favorites Only
+          </label>
           <label class="checkbox-inline">
             <input type="checkbox" id="rzOnlyLiveToggle" /> Active &amp; Upcoming Only
           </label>
@@ -339,6 +393,85 @@
 
   </main>
 
+  <!-- ============================================ -->
+  <!-- FULL-SLATE GAME FINDER MODAL (NCAA / MULTI)  -->
+  <!-- ============================================ -->
+  <div class="modal-backdrop hidden" id="gameFinderModal" role="dialog" aria-modal="true" aria-labelledby="gameFinderTitle">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <div>
+          <h2 id="gameFinderTitle">Browse Games</h2>
+          <p class="modal-sub" id="gameFinderSub">Filter large slates by conference, Top 25 ranking, TV network, or ★ favorite teams.</p>
+        </div>
+        <button class="icon-btn icon-only" id="closeGameFinderBtn" aria-label="Close game finder">✕</button>
+      </div>
+
+      <div class="finder-controls-bar">
+        <input type="search" id="finderSearchInput" class="finder-search" placeholder="Type team name, mascot, conference, or network (e.g. Duke, Big Ten, ESPN)..." />
+        <select id="finderConfSelect" class="filter-select" aria-label="Conference filter"></select>
+        <select id="finderNetSelect" class="filter-select" aria-label="Network filter"></select>
+        <div class="date-stepper" id="finderDateStepper">
+          <button class="date-btn" id="finderDatePrevBtn" title="Previous day">◀</button>
+          <button class="date-btn date-label-btn" id="finderDateTodayBtn">Today</button>
+          <button class="date-btn" id="finderDateNextBtn" title="Next day">▶</button>
+        </div>
+      </div>
+
+      <div class="finder-pills-row">
+        <button class="filter-pill active" data-ffilter="all">All</button>
+        <button class="filter-pill" data-ffilter="favorites">★ Favorites</button>
+        <button class="filter-pill" data-ffilter="live">Live Now</button>
+        <button class="filter-pill" data-ffilter="ranked" id="finderRankedPill">Top 25 Ranked</button>
+        <button class="filter-pill" data-ffilter="pre">Upcoming</button>
+        <button class="filter-pill" data-ffilter="post">Final</button>
+        <span class="finder-result-count" id="finderResultCount"></span>
+      </div>
+
+      <div class="modal-body finder-body" id="gameFinderBody"></div>
+    </div>
+  </div>
+
+  <!-- ============================================ -->
+  <!-- FAVORITE TEAMS MANAGER MODAL                 -->
+  <!-- ============================================ -->
+  <div class="modal-backdrop hidden" id="favoritesModal" role="dialog" aria-modal="true" aria-labelledby="favoritesModalTitle">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <div>
+          <h2 id="favoritesModalTitle">★ Favorite Teams</h2>
+          <p class="modal-sub">Star your favorite teams across NFL, MLB, NCAA Basketball, and NBA. Their games pin automatically to the front and sync to your lab server.</p>
+        </div>
+        <button class="icon-btn icon-only" id="closeFavoritesBtn" aria-label="Close favorite teams">✕</button>
+      </div>
+
+      <div class="fav-sport-tabs" role="tablist">
+        <button class="fav-sport-tab active" data-fav-sport="ncaam">NCAA Men's (D1)</button>
+        <button class="fav-sport-tab" data-fav-sport="ncaaw">NCAA Women's (D1)</button>
+        <button class="fav-sport-tab" data-fav-sport="nfl">NFL</button>
+        <button class="fav-sport-tab" data-fav-sport="mlb">MLB</button>
+        <button class="fav-sport-tab" data-fav-sport="nba">NBA</button>
+      </div>
+
+      <div class="fav-selected-strip" id="favSelectedStrip"></div>
+
+      <div class="finder-controls-bar">
+        <input type="search" id="favTeamSearchInput" class="finder-search" placeholder="Search 360+ schools & teams (e.g. Kansas, Gonzaga, Chiefs, Celtics)..." />
+        <select id="favTeamConfSelect" class="filter-select" aria-label="Filter teams by conference">
+          <option value="all">All Conferences</option>
+        </select>
+      </div>
+
+      <div class="modal-body fav-teams-body" id="favTeamsGrid">
+        <div class="ticker-loading">Loading team directory...</div>
+      </div>
+
+      <div class="modal-footer">
+        <span class="modal-sub" id="favStatusNote">Favorites auto-save to your FieldCast server.</span>
+        <button class="btn-primary-sm" id="doneFavoritesBtn">Done</button>
+      </div>
+    </div>
+  </div>
+
   <!-- TUNERS & HOMELAB CONFIGURATION MODAL -->
   <div class="modal-backdrop hidden" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
     <div class="modal-card">
@@ -346,7 +479,7 @@
         <div>
           <h2 id="settingsTitle">Homelab Media &amp; Tuner Connections</h2>
           <p class="modal-sub">Saved locally on the FieldCast server in <code>data/config.json</code>. Credentials stay server-side.</p>
-          <div class="settings-version-tag" id="settingsVersionInfo">FieldCast Web v1.3.0</div>
+          <div class="settings-version-tag" id="settingsVersionInfo">FieldCast Web v1.4.0</div>
         </div>
         <button class="icon-btn icon-only" id="closeSettingsBtn" aria-label="Close settings">✕</button>
       </div>
@@ -489,7 +622,7 @@
           <div class="config-section-head">
             <h3>Broadcast Network → Local Channel &amp; Streaming Apps</h3>
           </div>
-          <p class="modal-sub">Map NFL &amp; NCAA networks to a local tuner channel (HDHomeRun / Jellyfin / Plex), your Google TV Streamer HDMI capture channel, or launch a companion streaming app.</p>
+          <p class="modal-sub">Map NFL, MLB, NCAA &amp; NBA networks to a local tuner channel (HDHomeRun / Jellyfin / Plex), your Google TV Streamer HDMI capture channel, or launch a companion streaming app.</p>
           <label class="field-label">
             <span>Unmatched Network Streaming Fallback (when no local tuner channel matches)</span>
             <select id="cfgStreamingFallback">
@@ -520,6 +653,7 @@
   <script src="/vendor/hls.min.js"></script>
   <script src="/js/fieldRenderer.js"></script>
   <script src="/js/courtRenderer.js"></script>
+  <script src="/js/diamondRenderer.js"></script>
   <script src="/js/mediaController.js"></script>
   <script src="/js/app.js"></script>
 </body>

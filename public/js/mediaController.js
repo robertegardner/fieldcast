@@ -31,7 +31,8 @@ window.MediaController = (function () {
   const BINDABLE_NETWORKS = [
     'NBC', 'CBS', 'FOX', 'ABC', 'ESPN', 'ESPN2', 'ESPNU', 'ESPN+',
     'Prime Video', 'Peacock', 'Paramount+', 'FS1', 'NFL Network',
-    'TNT', 'TBS', 'CBSSN', 'BTN', 'SECN', 'ACCN'
+    'MLB Network', 'NBA TV', 'TNT', 'TBS', 'TruTV', 'CW',
+    'CBSSN', 'BTN', 'SECN', 'ACCN'
   ];
 
   const GOOGLE_TV_APPS = [
@@ -743,7 +744,7 @@ window.MediaController = (function () {
       if (['ESPN', 'ESPN2', 'ESPNU', 'SECN', 'ACCN'].includes(net)) {
         return makeTarget('espn', net);
       }
-      if (['NBC', 'CBS', 'FOX', 'ABC', 'FS1', 'FS2', 'TNT', 'TBS', 'TRUTV', 'NFL NETWORK', 'CBSSN', 'BTN', 'CW'].includes(net)) {
+      if (['NBC', 'CBS', 'FOX', 'ABC', 'FS1', 'FS2', 'TNT', 'TBS', 'TRUTV', 'NFL NETWORK', 'MLB NETWORK', 'NBA TV', 'CBSSN', 'BTN', 'CW'].includes(net)) {
         return makeTarget('yttv', net);
       }
     }

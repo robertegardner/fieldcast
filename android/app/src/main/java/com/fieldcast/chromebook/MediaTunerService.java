@@ -52,6 +52,13 @@ public class MediaTunerService {
         cfg.put("networkBindings", new JSONObject());
         cfg.put("streamingFallback", "smart");
         cfg.put("googleTv", new JSONObject().put("host", "").put("captureChannel", JSONObject.NULL));
+        cfg.put("favorites", new JSONObject()
+            .put("nfl", new JSONArray())
+            .put("mlb", new JSONArray())
+            .put("ncaam", new JSONArray())
+            .put("ncaaw", new JSONArray())
+            .put("nba", new JSONArray()));
+        cfg.put("preferences", new JSONObject().put("defaultSport", "nfl"));
         return cfg;
     }
 
@@ -71,6 +78,8 @@ public class MediaTunerService {
             if (saved.has("networkBindings")) base.put("networkBindings", saved.getJSONObject("networkBindings"));
             if (saved.has("streamingFallback")) base.put("streamingFallback", saved.optString("streamingFallback", "smart"));
             if (saved.has("googleTv")) base.put("googleTv", saved.getJSONObject("googleTv"));
+            if (saved.has("favorites")) base.put("favorites", saved.getJSONObject("favorites"));
+            if (saved.has("preferences")) base.put("preferences", saved.getJSONObject("preferences"));
         } catch (Exception ignored) {}
         return base;
     }
@@ -138,10 +147,28 @@ public class MediaTunerService {
             }
             cur.put("googleTv", gCur);
         }
+        if (partial.has("favorites") && partial.optJSONObject("favorites") != null) {
+            cur.put("favorites", partial.getJSONObject("favorites"));
+        }
+        if (partial.has("preferences") && partial.optJSONObject("preferences") != null) {
+            cur.put("preferences", partial.getJSONObject("preferences"));
+        }
         try (FileOutputStream fos = new FileOutputStream(configFile)) {
             fos.write(cur.toString(2).getBytes(StandardCharsets.UTF_8));
         }
         return getSafeConfig();
+    }
+
+    public JSONObject getPreferences() throws JSONException {
+        JSONObject cfg = loadConfig();
+        return new JSONObject()
+            .put("favorites", cfg.getJSONObject("favorites"))
+            .put("preferences", cfg.getJSONObject("preferences"));
+    }
+
+    public JSONObject savePreferences(JSONObject partial) throws Exception {
+        saveConfig(partial);
+        return getPreferences();
     }
 
     public JSONObject getSafeConfig() throws JSONException {

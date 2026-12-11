@@ -5,7 +5,7 @@ const express = require('express');
 const cors = require('cors');
 
 const { getAdapter, listSports } = require('./adapters');
-const { loadConfig, saveConfig, getSafeConfigForClient } = require('./media/configStore');
+const { loadConfig, saveConfig, getSafeConfigForClient, getPreferences, savePreferences } = require('./media/configStore');
 const jellyfin = require('./media/jellyfin');
 const plex = require('./media/plex');
 const hdhomerun = require('./media/hdhomerun');
@@ -31,7 +31,7 @@ if (fs.existsSync(envPath)) {
 }
 
 const pkg = require('../package.json');
-const APP_VERSION = pkg.version || '1.3.0';
+const APP_VERSION = pkg.version || '1.4.0';
 
 const app = express();
 const PREFERRED_PORT = Number(process.env.PORT || 3000);
@@ -64,6 +64,19 @@ app.get('/api/sports', (req, res) => {
   res.json({ sports: listSports() });
 });
 
+app.get('/api/sports/:sport/teams', async (req, res) => {
+  const adapter = getAdapter(req.params.sport);
+  if (!adapter || typeof adapter.getTeams !== 'function') {
+    return res.status(404).json({ error: `Team directory for '${req.params.sport}' is not supported.` });
+  }
+  try {
+    const data = await adapter.getTeams();
+    res.json(data);
+  } catch (err) {
+    res.status(502).json({ error: `Failed to fetch ${adapter.name} teams: ${err.message}` });
+  }
+});
+
 app.get('/api/sports/:sport/scoreboard', async (req, res) => {
   const adapter = getAdapter(req.params.sport);
   if (!adapter) {
@@ -85,11 +98,29 @@ app.get('/api/sports/:sport/games/:eventId', async (req, res) => {
     return res.status(404).json({ error: `Sport '${req.params.sport}' is not yet supported.` });
   }
   const mode = req.query.mode === 'demo' ? 'demo' : 'live';
+  const dates = req.query.dates ? String(req.query.dates) : null;
   try {
-    const data = await adapter.getGameSummary(req.params.eventId, { mode });
+    const data = await adapter.getGameSummary(req.params.eventId, { mode, dates });
     res.json(data);
   } catch (err) {
     res.status(502).json({ error: `Failed to fetch game summary: ${err.message}` });
+  }
+});
+
+// ========================
+// USER PREFERENCES & FAVORITE TEAMS
+// ========================
+
+app.get('/api/preferences', (req, res) => {
+  res.json(getPreferences());
+});
+
+app.put('/api/preferences', (req, res) => {
+  try {
+    const saved = savePreferences(req.body || {});
+    res.json({ ok: true, ...saved });
+  } catch (err) {
+    res.status(500).json({ error: `Failed to save preferences: ${err.message}` });
   }
 });
 
