@@ -277,6 +277,7 @@ window.MediaController = (function () {
     document.getElementById('pairGoogleTvBtn')?.addEventListener('click', pairGoogleTv);
     document.getElementById('discoverGoogleTvBtn')?.addEventListener('click', discoverGoogleTv);
     document.getElementById('enableTcpip5555Btn')?.addEventListener('click', enableGoogleTvTcpip5555);
+    document.getElementById('unlockDeepLinksBtn')?.addEventListener('click', unlockGoogleTvDeepLinks);
 
     // RedZone pop media button
     document.getElementById('rzPopMediaBtn')?.addEventListener('click', () => {
@@ -1449,6 +1450,43 @@ window.MediaController = (function () {
           ? `✓ Already connected on ${data.target} (auto-re-enable after reboot enabled). Click Save!`
           : `✓ Switched Streamer to ${data.target} & enabled auto-re-enable watchdog. Click Save!`;
       }
+    } catch (err) {
+      if (statusEl) {
+        statusEl.className = 'conn-status err';
+        statusEl.textContent = `✕ ${err.message}`;
+      }
+    }
+  }
+
+  async function unlockGoogleTvDeepLinks() {
+    const host = (els.cfgGoogleTvHost?.value || googleTvMeta.host || '').trim();
+    const statusEl = document.getElementById('unlockDeepLinksStatus');
+    if (!host) {
+      if (statusEl) {
+        statusEl.className = 'conn-status err';
+        statusEl.textContent = '✕ Enter your Google TV Streamer IP address above first.';
+      }
+      return;
+    }
+    if (statusEl) {
+      statusEl.className = 'conn-status';
+      statusEl.textContent = 'Unlocking Android 14 app-link domains on Streamer (one-time, permanent)...';
+    }
+    try {
+      const res = await fetch('/api/streamer/unlock-deeplinks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ host })
+      });
+      const data = await readJsonSafe(res);
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Failed unlocking Android 14 app links (ensure Wireless Debugging is temporarily enabled)');
+      }
+      if (statusEl) {
+        statusEl.className = 'conn-status ok';
+        statusEl.textContent = `✓ ${data.message || 'Unlocked!'} You can now turn Wireless Debugging back off.`;
+      }
+      toastCb('Unlocked Android 14 deep-links on Google TV Streamer!');
     } catch (err) {
       if (statusEl) {
         statusEl.className = 'conn-status err';

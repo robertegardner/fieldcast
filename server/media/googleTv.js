@@ -85,7 +85,7 @@ const TV_APPS = {
   nbcsports: {
     id: 'nbcsports',
     name: 'NBC Sports',
-    packages: ['com.nbcsports.apps.nbcsports']
+    packages: ['com.nbcsports.apps.tv', 'com.nbcsports.apps.nbcsports']
   },
   max: {
     id: 'max',
@@ -880,6 +880,49 @@ async function launchApp(rawHost, appId, customUrl = '', opts = {}) {
   return { ok: true, target, appId: app.id, appName: app.name, packageName: chosenPkg };
 }
 
+async function unlockAndroid14DeepLinks(rawHost, opts = {}) {
+  const conn = await ensureConnected(rawHost, opts);
+  const target = conn.target;
+  const targets = [
+    { name: 'YouTube TV', packages: ['com.google.android.youtube.tvunplugged'] },
+    { name: 'MLB.TV', packages: ['com.bamnetworks.mobile.android.gameday.atbat'] },
+    { name: 'Peacock', packages: ['com.peacocktv.peacockandroid'] },
+    { name: 'Paramount+', packages: ['com.cbs.ott', 'com.cbs.app'] },
+    { name: 'ESPN', packages: ['com.espn.gtv', 'com.espn.score_center'] },
+    { name: 'FOX Sports', packages: ['com.foxsports.videogo', 'com.foxsports.android'] },
+    { name: 'NBC Sports', packages: ['com.nbcsports.apps.tv', 'com.nbcsports.apps.nbcsports'] }
+  ];
+
+  const unlocked = [];
+  for (const app of targets) {
+    let installedPkg = '';
+    for (const pkg of app.packages) {
+      try {
+        const { stdout } = await runAdb(['-s', target, 'shell', 'pm', 'path', pkg], 4000);
+        if (stdout && stdout.includes('package:')) {
+          installedPkg = pkg;
+          break;
+        }
+      } catch {}
+    }
+    if (!installedPkg) continue;
+    try {
+      await runAdb(['-s', target, 'shell', 'pm', 'set-app-links-allowed', '--user', '0', '--package', installedPkg, 'true'], 5000);
+      await runAdb(['-s', target, 'shell', 'pm', 'set-app-links-user-selection', '--user', '0', '--package', installedPkg, 'true', 'all'], 5000);
+      unlocked.push(`${app.name} (${installedPkg})`);
+    } catch {}
+  }
+
+  return {
+    ok: true,
+    target,
+    unlocked,
+    message: unlocked.length
+      ? `Permanently unlocked Android 14 deep-links for: ${unlocked.join(', ')}`
+      : 'Connected, but none of the target streaming apps were detected.'
+  };
+}
+
 function listSupportedApps() {
   return Object.values(TV_APPS).map(({ id, name }) => ({ id, name }));
 }
@@ -898,6 +941,7 @@ module.exports = {
   testConnection,
   pairDevice,
   enableTcpip5555,
+  unlockAndroid14DeepLinks,
   sendKey,
   sendText,
   launchApp,

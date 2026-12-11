@@ -33,7 +33,7 @@ if (fs.existsSync(envPath)) {
 }
 
 const pkg = require('../package.json');
-const APP_VERSION = pkg.version || '1.7.0';
+const APP_VERSION = pkg.version || '1.7.1';
 
 const app = express();
 app.set('trust proxy', true);
@@ -562,6 +562,18 @@ app.post('/api/streamer/launch', async (req, res) => {
     const result = mode === 'atv'
       ? await atvRemote.launchApp(host, appId, targetUrl)
       : await googleTv.launchApp(host, appId, targetUrl, googleTvOpts(cfg));
+    res.json(result);
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/streamer/unlock-deeplinks', async (req, res) => {
+  const cfg = loadConfig();
+  const host = req.body?.host || cfg.googleTv?.host || '';
+  if (!host) return res.status(400).json({ ok: false, error: 'Google TV Streamer IP is not configured.' });
+  try {
+    const result = await googleTv.unlockAndroid14DeepLinks(host, googleTvOpts(cfg));
     res.json(result);
   } catch (err) {
     res.status(502).json({ ok: false, error: err.message });

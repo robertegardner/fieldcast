@@ -25,7 +25,7 @@
         <div class="brand-text">
           <div class="brand-title-row">
             <h1 class="brand-title">FIELDCAST</h1>
-            <span class="version-pill" id="appVersionBadge" title="FieldCast version">v1.7.0</span>
+            <span class="version-pill" id="appVersionBadge" title="FieldCast version">v1.7.1</span>
           </div>
           <span class="brand-sub" id="weekLabel">NFL LIVE</span>
         </div>
@@ -490,7 +490,7 @@
         <div>
           <h2 id="settingsTitle">Homelab Media &amp; Tuner Connections</h2>
           <p class="modal-sub">Saved locally on the FieldCast server in <code>data/config.json</code>. Credentials stay server-side.</p>
-          <div class="settings-version-tag" id="settingsVersionInfo">FieldCast Web v1.7.0</div>
+          <div class="settings-version-tag" id="settingsVersionInfo">FieldCast Web v1.7.1</div>
         </div>
         <button class="icon-btn icon-only" id="closeSettingsBtn" aria-label="Close settings">✕</button>
       </div>
@@ -667,9 +667,18 @@
           <div class="conn-status" id="statusGoogleTv"></div>
 
           <details class="pair-details" id="deepLinksDetails">
-            <summary>Optional: Direct Channel Deep-Link URLs (1-Click Live Channel Tuning)</summary>
+            <summary>Optional: Direct Channel Deep-Link URLs &amp; Android 14 YouTube TV Unlock</summary>
             <div class="pair-body">
-              <p class="modal-sub">All major national sports channels on YouTube TV (<strong>ESPN, ESPN2, ESPNU, SECN, ACCN, BTN, FS1, FS2, CBSSN, TNT, TBS, truTV, NFL Network, NBA TV</strong>) now have <strong>built-in 1-click direct links</strong>! Paste local affiliate URLs (<code>NBC</code>, <code>CBS</code>, <code>FOX</code>, <code>ABC</code>) from <code>tv.youtube.com/live</code> here if you also want 1-click YTTV tuning for locals, or override any built-in channel.</p>
+              <p class="modal-sub">All major national sports channels on YouTube TV (<strong>ESPN, ESPN2, ESPNU, SECN, ACCN, BTN, FS1, FS2, CBSSN, TNT, TBS, truTV, NFL Network, NBA TV</strong>) have <strong>built-in 1-click direct links</strong>. Paste local affiliate URLs (<code>NBC</code>, <code>CBS</code>, <code>FOX</code>, <code>ABC</code>) from <code>tv.youtube.com/live</code> here if desired.</p>
+              <div class="pair-details" style="padding:8px 10px;margin:8px 0 10px;">
+                <div style="font-size:11.5px;font-weight:700;color:var(--text-primary);margin-bottom:4px;">Google TV Streamer (Android TV 14): 1-Time Permanent YouTube TV Link Unlock</div>
+                <p class="modal-sub" style="margin-bottom:6px;">Google's <code>tv.youtube.com</code> domain file omits the Android TV YouTube TV package, so Android 14 blocks <code>https://tv.youtube.com/watch/...</code> over TV Remote v2 until approved once. Enable Wireless Debugging temporarily, click <strong>Unlock YTTV / App Links (1-Time)</strong> below (survives every reboot forever — turn Wireless Debugging back off afterwards):</p>
+                <div class="btn-row" style="align-items:center;gap:8px;flex-wrap:wrap;">
+                  <button type="button" class="btn-ghost-sm" id="unlockDeepLinksBtn">Unlock YTTV / App Links (1-Time)</button>
+                  <code style="font-size:10.5px;color:var(--text-secondary);">pm set-app-links-user-selection --user 0 --package com.google.android.youtube.tvunplugged true all</code>
+                </div>
+                <div class="conn-status" id="unlockDeepLinksStatus"></div>
+              </div>
               <div class="form-grid-2 deeplink-grid" id="googleTvDeepLinksGrid"></div>
             </div>
           </details>
