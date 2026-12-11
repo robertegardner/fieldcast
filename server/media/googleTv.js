@@ -52,6 +52,11 @@ const TV_APPS = {
     name: 'YouTube TV',
     packages: ['com.google.android.youtube.tvunplugged', 'com.google.android.apps.youtube.unplugged']
   },
+  mlbtv: {
+    id: 'mlbtv',
+    name: 'MLB.TV',
+    packages: ['com.bamnetworks.mobile.android.gameday.atbat']
+  },
   prime: {
     id: 'prime',
     name: 'Prime Video',
@@ -792,6 +797,7 @@ async function findInstalledPackage(target, packages) {
 function inferAppIdFromUrl(urlStr) {
   const u = String(urlStr || '').toLowerCase();
   if (u.includes('tv.youtube.com') || u.startsWith('yttv://')) return 'yttv';
+  if (u.includes('mlb.com/tv') || u.includes('mlb.com/live-stream-games') || u.startsWith('mlbatbat://') || u.startsWith('mlb://')) return 'mlbtv';
   if (u.includes('youtube.com') || u.includes('youtu.be')) return 'youtube';
   if (u.includes('espn.com') || u.startsWith('sportscenter://') || u.startsWith('espn://')) return 'espn';
   if (u.includes('amazon.com') || u.includes('primevideo.com') || u.startsWith('aiv://')) return 'prime';

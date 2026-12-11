@@ -9,7 +9,7 @@
  */
 
 (function () {
-  const WEB_UI_VERSION = '1.6.0';
+  const WEB_UI_VERSION = '1.6.1';
 
   const COLLEGE_SPORTS = new Set(['ncaam', 'ncaaw']);
   const BASKETBALL_SPORTS = new Set(['ncaam', 'ncaaw', 'nba']);
@@ -888,31 +888,73 @@
       }
     }
 
-    // Broadcast Network + Quick Local Tune button
+    // Broadcast Network + Quick Local Tune + MLB.TV Direct Game Feeds
     const broadcasts = g.broadcasts || [];
     const bcChip = document.getElementById('sbBroadcast');
     const quickTuneBtn = document.getElementById('quickTuneBtn');
-    if (broadcasts.length) {
-      bcChip.textContent = broadcasts.join(' / ');
-      bcChip.classList.remove('hidden');
-      window.MediaController.updateGameBroadcasts(broadcasts);
+    const mlbFeedsEl = document.getElementById('sbMlbTvFeeds');
 
-      const matched = window.MediaController.findBestMatchForBroadcasts(broadcasts);
+    window.MediaController.updateGameBroadcasts(broadcasts, g);
+
+    if (broadcasts.length || g.mlbTv) {
+      if (broadcasts.length) {
+        bcChip.textContent = broadcasts.join(' / ');
+        bcChip.classList.remove('hidden');
+      } else {
+        bcChip.classList.add('hidden');
+      }
+
+      const matched = window.MediaController.findBestMatchForBroadcasts(broadcasts, g);
       quickTuneBtn.classList.remove('hidden');
       quickTuneBtn.textContent = matched
         ? (matched.isGoogleTv
             ? `${matched.captureLabel || 'TV'} · ${matched.name}`
             : (matched.isExternal ? `Watch on ${matched.name} ↗` : `Tune ${matched.name}`))
-        : `Tune ${broadcasts[0]}`;
+        : `Tune ${broadcasts[0] || 'MLB.TV'}`;
       quickTuneBtn.title = matched?.isGoogleTv
         ? `Launch ${matched.name} on Google TV Streamer & tune ${matched.captureLabel || 'Capture Channel'}`
         : (matched?.isExternal
-            ? `Open ${matched.name} for ${broadcasts.join(' / ')}`
+            ? `Open ${matched.name} for ${broadcasts.join(' / ') || g.shortName}`
             : `Tune matching local channel for ${broadcasts.join(' / ')}`);
-      quickTuneBtn.onclick = () => window.MediaController.tuneMatchingChannel(broadcasts);
+      quickTuneBtn.onclick = () => window.MediaController.tuneMatchingChannel(broadcasts, null, g);
     } else {
       bcChip.classList.add('hidden');
       quickTuneBtn.classList.add('hidden');
+    }
+
+    if (mlbFeedsEl) {
+      if (g.sport === 'mlb' && g.mlbTv) {
+        const mlbTv = g.mlbTv;
+        const enFeeds = (mlbTv.feeds || []).filter(f => f.language === 'en').slice(0, 2);
+        const feedsToShow = enFeeds.length ? enFeeds : (mlbTv.feeds || []).slice(0, 2);
+        const armed = window.MediaController.isMlbTvAutoTuneArmed(g.id);
+        const feedBtns = feedsToShow.length
+          ? feedsToShow.map(f => `
+              <button class="mlbtv-feed-btn ${f.isLive ? 'is-live' : ''}" data-sb-mlbtv-feed="${esc(f.id)}" title="Direct link to ${esc(f.name)} (${esc(f.homeAway || 'TV')}) on MLB.TV">
+                ${f.isLive ? '<span class="mlbtv-live-dot"></span>' : ''}MLB.TV ${esc(f.callSign || f.homeAway || 'Feed')}${f.homeAway ? ` (${esc(f.homeAway)})` : ''}
+              </button>
+            `).join('')
+          : `<button class="mlbtv-feed-btn ${mlbTv.isLive ? 'is-live' : ''}" data-sb-mlbtv-feed="" title="Open MLB.TV game feed directly">${mlbTv.isLive ? '<span class="mlbtv-live-dot"></span>' : ''}MLB.TV ${mlbTv.isLive ? 'LIVE' : 'Hub'}</button>`;
+        const autoBtn = !mlbTv.isLive && g.status?.state === 'pre'
+          ? `<button class="mlbtv-auto-btn ${armed ? 'armed' : ''}" id="sbMlbAutoTuneBtn" title="Auto-launch MLB.TV live feed the moment it goes live">${armed ? '✓ Auto-Tune Armed' : '🔔 Auto-Tune When Live'}</button>`
+          : '';
+        mlbFeedsEl.innerHTML = feedBtns + autoBtn;
+        mlbFeedsEl.classList.remove('hidden');
+
+        mlbFeedsEl.querySelectorAll('[data-sb-mlbtv-feed]').forEach(btn => {
+          btn.onclick = () => window.MediaController.launchMlbTvFeed(g, btn.dataset.sbMlbtvFeed || null);
+        });
+        const sbAuto = document.getElementById('sbMlbAutoTuneBtn');
+        if (sbAuto) {
+          sbAuto.onclick = () => {
+            window.MediaController.toggleMlbTvAutoTune(g);
+            renderGamecast();
+          };
+        }
+      } else {
+        mlbFeedsEl.innerHTML = '';
+        mlbFeedsEl.classList.add('hidden');
+      }
     }
 
     const venueEl = document.getElementById('sbVenue');
@@ -1230,10 +1272,10 @@
       const isFav = isFavoriteGame(g);
       const net = (g.broadcasts || [])[0] || '';
       const confTag = (g.conferences || []).slice(0, 2).join(' · ');
-      const wallMatch = net ? window.MediaController.findBestMatchForBroadcasts(g.broadcasts || []) : null;
+      const wallMatch = (net || g.mlbTv) ? window.MediaController.findBestMatchForBroadcasts(g.broadcasts || [], g) : null;
       const wallBtnLabel = wallMatch?.isGoogleTv
         ? `${wallMatch.captureLabel || 'TV'} · ${wallMatch.name}`
-        : (wallMatch?.isExternal ? `${wallMatch.name} ↗` : `Tune ${net}`);
+        : (wallMatch?.isExternal ? `${wallMatch.name} ↗` : `Tune ${net || 'MLB.TV'}`);
       const wallBtnTitle = wallMatch?.isGoogleTv
         ? `Launch ${wallMatch.name} on Google TV Streamer & tune ${wallMatch.captureLabel || 'Capture Ch'}`
         : (wallMatch?.isExternal ? `Open ${wallMatch.name}` : `Tune local ${net} channel`);
@@ -1269,7 +1311,7 @@
               ${esc(g.situation?.lastPlayText || (net ? `TV: ${net}` : g.status?.detail || ''))}
             </div>
             <div class="rz-actions">
-              ${net ? `<button class="ch-btn" data-rz-tune="${esc(g.id)}" title="${esc(wallBtnTitle)}">${esc(wallBtnLabel)}</button>` : ''}
+              ${(net || g.mlbTv) ? `<button class="ch-btn" data-rz-tune="${esc(g.id)}" title="${esc(wallBtnTitle)}">${esc(wallBtnLabel)}</button>` : ''}
               <button class="ch-btn" data-rz-open="${esc(g.id)}">Gamecast</button>
             </div>
           </div>
@@ -1284,11 +1326,11 @@
       btn.addEventListener('click', () => {
         const game = (state.scoreboard?.games || []).find(g => g.id === btn.dataset.rzTune);
         if (game) {
-          const m = window.MediaController.findBestMatchForBroadcasts(game.broadcasts || []);
+          const m = window.MediaController.findBestMatchForBroadcasts(game.broadcasts || [], game);
           if (m && !m.isExternal) {
             window.MediaController.setPipMode(true);
           }
-          window.MediaController.tuneMatchingChannel(game.broadcasts || []);
+          window.MediaController.tuneMatchingChannel(game.broadcasts || [], null, game);
         }
       });
     });

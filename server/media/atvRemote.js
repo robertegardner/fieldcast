@@ -66,11 +66,14 @@ const KEYCODE_MAP = {
 
 const APP_LINKS = {
   yttv: { name: 'YouTube TV', url: 'https://tv.youtube.com' },
+  mlbtv: { name: 'MLB.TV', url: 'https://www.mlb.com/live-stream-games' },
   prime: { name: 'Prime Video', url: 'https://app.primevideo.com' },
   espn: { name: 'ESPN', url: 'https://www.espn.com/watch' },
   peacock: { name: 'Peacock', url: 'https://www.peacocktv.com' },
   paramount: { name: 'Paramount+', url: 'https://www.paramountplus.com' },
   fox: { name: 'FOX Sports', url: 'https://www.foxsports.com' },
+  foxsports: { name: 'FOX Sports', url: 'https://www.foxsports.com' },
+  nbcsports: { name: 'NBC Sports', url: 'https://www.nbcsports.com' },
   max: { name: 'Max', url: 'https://play.max.com' },
   netflix: { name: 'Netflix', url: 'https://www.netflix.com' },
   youtube: { name: 'YouTube', url: 'https://www.youtube.com' }

@@ -7,15 +7,171 @@
  */
 
 const ESPN_MLB = 'https://site.api.espn.com/apis/site/v2/sports/baseball/mlb';
+const MLB_STATS_API = 'https://statsapi.mlb.com/api/v1';
 const SCOREBOARD_TTL_MS = 5000;
 const SUMMARY_TTL_MS = 4000;
+const MLB_TV_LIVE_TTL_MS = 25000;
+const MLB_TV_STATIC_TTL_MS = 10 * 60 * 1000;
 const META_TTL_MS = 12 * 60 * 60 * 1000;
 
 const SIM_STARTED_AT = Date.now();
 
 const scoreboardCache = new Map();
 const summaryCache = new Map();
+const mlbTvScheduleCache = new Map();
 let teamMetaCache = { fetchedAt: 0, teams: [], teamDivMap: new Map(), divisions: [] };
+
+const MLB_ABBR_ALIASES = {
+  CWS: 'CHW',
+  WAS: 'WSH',
+  AZ: 'ARI',
+  TBR: 'TB',
+  SFG: 'SF',
+  SDP: 'SD',
+  KCR: 'KC',
+  OAK: 'ATH'
+};
+
+function normMlbAbbr(abbr) {
+  const up = String(abbr || '').trim().toUpperCase();
+  return MLB_ABBR_ALIASES[up] || up;
+}
+
+function toIsoDate(rawDate) {
+  const s = String(rawDate || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  if (/^\d{8}$/.test(s)) return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
+  const d = s ? new Date(s) : new Date();
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toISOString().slice(0, 10);
+}
+
+async function fetchMlbTvSchedule(dateIso) {
+  const iso = toIsoDate(dateIso);
+  if (!iso) return [];
+
+  const now = Date.now();
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const ttl = iso === todayIso ? MLB_TV_LIVE_TTL_MS : MLB_TV_STATIC_TTL_MS;
+  const cached = mlbTvScheduleCache.get(iso);
+  if (cached && (now - cached.fetchedAt) < ttl) return cached.games;
+
+  try {
+    const raw = await fetchJson(
+      `${MLB_STATS_API}/schedule?sportId=1&date=${encodeURIComponent(iso)}&hydrate=broadcasts,team`,
+      7000
+    );
+    const games = (raw.dates || []).flatMap(d => d.games || []);
+    mlbTvScheduleCache.set(iso, { fetchedAt: now, games });
+    return games;
+  } catch (err) {
+    if (cached) return cached.games;
+    console.warn('[mlb] MLB.TV Stats API schedule warning:', err.message);
+    return [];
+  }
+}
+
+function buildMlbTvPayload(statsGame) {
+  if (!statsGame || !statsGame.gamePk) return null;
+  const gamePk = Number(statsGame.gamePk);
+  const gameUrl = `https://www.mlb.com/tv/g${gamePk}`;
+  const seen = new Set();
+  const feeds = [];
+
+  for (const b of (statsGame.broadcasts || [])) {
+    if (String(b.type || '').toUpperCase() !== 'TV') continue;
+    if (b.availableForStreaming === false) continue;
+    const mediaId = String(b.mediaId || b.gameDateBroadcastGuid || '').trim();
+    const stateCode = String(b.mediaState?.mediaStateCode || '').toUpperCase();
+    const homeAway = String(b.homeAway || (b.isNational ? 'national' : '')).toLowerCase();
+    const lang = String(b.language || 'en').toLowerCase();
+    const dedupeKey = mediaId || `${b.name || b.callSign}|${homeAway}|${lang}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+
+    feeds.push({
+      id: String(b.id || dedupeKey),
+      mediaId,
+      name: String(b.name || b.callSign || 'MLB.TV').trim(),
+      callSign: String(b.callSign || '').trim(),
+      homeAway,
+      language: lang,
+      isNational: Boolean(b.isNational),
+      mediaState: stateCode || 'MEDIA_OFF',
+      isLive: stateCode === 'MEDIA_ON',
+      freeGame: Boolean(b.freeGame || b.freeGameStatus),
+      preGameShow: b.preGameShow || '',
+      url: mediaId ? `${gameUrl}/v${mediaId}` : gameUrl
+    });
+  }
+
+  // Sort English home/away feeds cleanly: live first, then English, then home/away
+  feeds.sort((a, b) => {
+    if (a.isLive !== b.isLive) return a.isLive ? -1 : 1;
+    const aEn = a.language === 'en' ? 0 : 1;
+    const bEn = b.language === 'en' ? 0 : 1;
+    if (aEn !== bEn) return aEn - bEn;
+    const order = { home: 0, away: 1, national: 2 };
+    return (order[a.homeAway] ?? 3) - (order[b.homeAway] ?? 3);
+  });
+
+  const isLive = feeds.some(f => f.isLive);
+  const hasArchive = feeds.some(f => f.mediaState === 'MEDIA_ARCHIVE');
+  const freeGame = feeds.some(f => f.freeGame);
+  const preGameShows = feeds.map(f => f.preGameShow).filter(Boolean).sort();
+  const preferredFeed = feeds.find(f => f.isLive && f.language === 'en')
+    || feeds.find(f => f.isLive)
+    || feeds.find(f => f.language === 'en' && f.mediaId)
+    || feeds[0]
+    || null;
+
+  return {
+    gamePk,
+    gameUrl,
+    liveUrl: preferredFeed?.url || gameUrl,
+    isLive,
+    hasArchive,
+    freeGame,
+    preGameShow: preGameShows[0] || '',
+    feeds
+  };
+}
+
+async function enrichGamesWithMlbTv(games, dateHint) {
+  if (!Array.isArray(games) || !games.length) return games;
+  const iso = toIsoDate(dateHint || games[0]?.date);
+  if (!iso) return games;
+
+  const statsGames = await fetchMlbTvSchedule(iso);
+  if (!statsGames.length) return games;
+
+  for (const g of games) {
+    const aAbbr = normMlbAbbr(g.away?.abbreviation);
+    const hAbbr = normMlbAbbr(g.home?.abbreviation);
+    const matches = statsGames.filter(sg =>
+      normMlbAbbr(sg.teams?.away?.team?.abbreviation) === aAbbr &&
+      normMlbAbbr(sg.teams?.home?.team?.abbreviation) === hAbbr
+    );
+    if (!matches.length) continue;
+
+    // Disambiguate doubleheaders by closest scheduled start timestamp
+    let chosen = matches[0];
+    if (matches.length > 1 && g.date) {
+      const targetTs = new Date(g.date).getTime();
+      matches.sort((x, y) =>
+        Math.abs(new Date(x.gameDate || 0).getTime() - targetTs) -
+        Math.abs(new Date(y.gameDate || 0).getTime() - targetTs)
+      );
+      chosen = matches[0];
+    }
+
+    const mlbTv = buildMlbTvPayload(chosen);
+    if (mlbTv) {
+      g.mlbTv = mlbTv;
+    }
+  }
+  return games;
+}
 
 const SHORT_DIV = {
   'American League East': 'AL East',
@@ -384,7 +540,42 @@ function buildDemoGames() {
         isRedZone: Boolean(cur.b2 || cur.b3),
         lastPlayText: lastPlay.text
       },
-      broadcasts: [sp.broadcast],
+      broadcasts: [sp.broadcast, 'MLB.TV'],
+      mlbTv: {
+        gamePk: 745000 + sp.away.abbreviation.charCodeAt(0),
+        gameUrl: 'https://www.mlb.com/live-stream-games',
+        liveUrl: 'https://www.mlb.com/live-stream-games',
+        isLive: true,
+        hasArchive: false,
+        freeGame: sp.away.abbreviation === 'NYY',
+        preGameShow: '',
+        feeds: [
+          {
+            id: `${sp.id}-home`,
+            mediaId: '',
+            name: `${sp.home.shortDisplayName} TV`,
+            callSign: sp.home.abbreviation,
+            homeAway: 'home',
+            language: 'en',
+            mediaState: 'MEDIA_ON',
+            isLive: true,
+            freeGame: sp.away.abbreviation === 'NYY',
+            url: 'https://www.mlb.com/live-stream-games'
+          },
+          {
+            id: `${sp.id}-away`,
+            mediaId: '',
+            name: `${sp.away.shortDisplayName} TV`,
+            callSign: sp.away.abbreviation,
+            homeAway: 'away',
+            language: 'en',
+            mediaState: 'MEDIA_ON',
+            isLive: true,
+            freeGame: sp.away.abbreviation === 'NYY',
+            url: 'https://www.mlb.com/live-stream-games'
+          }
+        ]
+      },
       venue: { name: sp.venue, indoor: false },
       weather: { displayValue: '74°F · Clear', temperature: 74 },
       odds: null
@@ -422,6 +613,9 @@ async function getScoreboard({ mode = 'live', dates = null } = {}) {
   try {
     const raw = await fetchJson(url);
     const games = (raw.events || []).map(ev => normalizeEvent(ev, meta.teamDivMap));
+    const dayLabel = raw.day?.date || dates || '';
+    await enrichGamesWithMlbTv(games, dayLabel);
+
     const stateOrder = { in: 0, pre: 1, post: 2 };
     games.sort((a, b) => {
       const sa = stateOrder[a.status.state] ?? 3;
@@ -430,7 +624,6 @@ async function getScoreboard({ mode = 'live', dates = null } = {}) {
       return new Date(a.date).getTime() - new Date(b.date).getTime();
     });
 
-    const dayLabel = raw.day?.date || dates || '';
     const result = {
       sport: 'mlb',
       sportType: 'baseball',
