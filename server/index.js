@@ -18,6 +18,7 @@ const {
 const transcoder = require('./media/transcoder');
 const googleTv = require('./media/googleTv');
 const atvRemote = require('./media/atvRemote');
+const deepLinkResolver = require('./media/deepLinkResolver');
 
 // Load .env if present (minimal zero-dep loader)
 const envPath = path.join(__dirname, '..', '.env');
@@ -32,7 +33,7 @@ if (fs.existsSync(envPath)) {
 }
 
 const pkg = require('../package.json');
-const APP_VERSION = pkg.version || '1.6.1';
+const APP_VERSION = pkg.version || '1.7.0';
 
 const app = express();
 app.set('trust proxy', true);
@@ -88,6 +89,9 @@ app.get('/api/sports/:sport/scoreboard', async (req, res) => {
   const dates = req.query.dates ? String(req.query.dates) : null;
   try {
     const data = await adapter.getScoreboard({ mode, dates });
+    if (mode === 'live' && Array.isArray(data?.games) && data.games.length) {
+      await deepLinkResolver.enrichGamesWithEspnWatch(data.games, adapter.id, data.date || dates);
+    }
     res.json(data);
   } catch (err) {
     res.status(502).json({ error: `Failed to fetch ${adapter.name} scoreboard: ${err.message}` });
@@ -103,6 +107,9 @@ app.get('/api/sports/:sport/games/:eventId', async (req, res) => {
   const dates = req.query.dates ? String(req.query.dates) : null;
   try {
     const data = await adapter.getGameSummary(req.params.eventId, { mode, dates });
+    if (mode === 'live' && data?.game && !data.game.espnWatch) {
+      await deepLinkResolver.enrichGamesWithEspnWatch([data.game], adapter.id, data.game.date || dates);
+    }
     res.json(data);
   } catch (err) {
     res.status(502).json({ error: `Failed to fetch game summary: ${err.message}` });
@@ -252,6 +259,22 @@ app.get('/api/media/channels', async (req, res) => {
       : Promise.resolve()
   ]);
 
+  const customDeepLinks = cfg.googleTv?.deepLinks || {};
+  const liveChannels = deepLinkResolver.listBuiltInLiveChannels().map(ch => {
+    const customHit = Object.entries(customDeepLinks)
+      .find(([k, v]) => v && deepLinkResolver.canonicalNetworkKey(k) === ch.network);
+    return customHit ? { ...ch, url: String(customHit[1]).trim(), custom: true } : ch;
+  });
+  // Also surface user-saved local/custom deep links (e.g. local NBC/CBS/FOX/ABC on YTTV)
+  for (const [net, url] of Object.entries(customDeepLinks)) {
+    const cleanUrl = String(url || '').trim();
+    if (!cleanUrl) continue;
+    const key = deepLinkResolver.canonicalNetworkKey(net);
+    if (!liveChannels.some(c => c.network === key)) {
+      liveChannels.unshift({ network: key, label: net, url: cleanUrl, custom: true });
+    }
+  }
+
   res.json({
     sources,
     networkBindings: cfg.networkBindings || {},
@@ -263,7 +286,9 @@ app.get('/api/media/channels', async (req, res) => {
       adbAvailable: googleTv.hasAdb(),
       host: cfg.googleTv?.host || '',
       captureChannel: cfg.googleTv?.captureChannel || null,
-      deepLinks: cfg.googleTv?.deepLinks || {},
+      deepLinks: customDeepLinks,
+      defaultDeepLinks: deepLinkResolver.DEFAULT_YTTV_DEEP_LINKS,
+      liveChannels,
       keepTcpip5555: Boolean(cfg.googleTv?.keepTcpip5555),
       apps: googleTv.listSupportedApps()
     }
@@ -518,15 +543,25 @@ app.post('/api/streamer/launch', async (req, res) => {
   try {
     let targetUrl = String(req.body?.url || '').trim();
     const network = String(req.body?.network || '').trim();
+    const appId = String(req.body?.appId || '').trim().toLowerCase();
+
+    // 1. User-saved custom per-network deep-link override (e.g. local CBS/NBC/FOX/ABC affiliate URL)
     if (!targetUrl && network && cfg.googleTv?.deepLinks) {
-      const targetUpper = network.toUpperCase();
+      const targetKey = deepLinkResolver.canonicalNetworkKey(network);
       const matchedEntry = Object.entries(cfg.googleTv.deepLinks)
-        .find(([k, v]) => v && String(k).trim().toUpperCase() === targetUpper);
+        .find(([k, v]) => v && deepLinkResolver.canonicalNetworkKey(k) === targetKey);
       if (matchedEntry) targetUrl = String(matchedEntry[1]).trim();
     }
+
+    // 2. Built-in permanent YouTube TV national sports channel deep-link (FS1, TNT, TBS, ESPN, SECN, ACCN, BTN, etc.)
+    if (!targetUrl && network && (!appId || appId === 'yttv')) {
+      const builtIn = deepLinkResolver.getDefaultYttvChannelUrl(network);
+      if (builtIn) targetUrl = builtIn;
+    }
+
     const result = mode === 'atv'
-      ? await atvRemote.launchApp(host, req.body?.appId, targetUrl)
-      : await googleTv.launchApp(host, req.body?.appId, targetUrl, googleTvOpts(cfg));
+      ? await atvRemote.launchApp(host, appId, targetUrl)
+      : await googleTv.launchApp(host, appId, targetUrl, googleTvOpts(cfg));
     res.json(result);
   } catch (err) {
     res.status(502).json({ ok: false, error: err.message });

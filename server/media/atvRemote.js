@@ -69,12 +69,12 @@ const APP_LINKS = {
   mlbtv: { name: 'MLB.TV', url: 'https://www.mlb.com/live-stream-games' },
   prime: { name: 'Prime Video', url: 'https://app.primevideo.com' },
   espn: { name: 'ESPN', url: 'https://www.espn.com/watch' },
-  peacock: { name: 'Peacock', url: 'https://www.peacocktv.com' },
-  paramount: { name: 'Paramount+', url: 'https://www.paramountplus.com' },
-  fox: { name: 'FOX Sports', url: 'https://www.foxsports.com' },
-  foxsports: { name: 'FOX Sports', url: 'https://www.foxsports.com' },
-  nbcsports: { name: 'NBC Sports', url: 'https://www.nbcsports.com' },
-  max: { name: 'Max', url: 'https://play.max.com' },
+  peacock: { name: 'Peacock', url: 'https://www.peacocktv.com/watch/sports' },
+  paramount: { name: 'Paramount+', url: 'https://www.paramountplus.com/live-tv/' },
+  fox: { name: 'FOX Sports', url: 'foxsports://live' },
+  foxsports: { name: 'FOX Sports', url: 'foxsports://live' },
+  nbcsports: { name: 'NBC Sports', url: 'https://www.nbcsports.com/live' },
+  max: { name: 'Max', url: 'https://play.max.com/sports' },
   netflix: { name: 'Netflix', url: 'https://www.netflix.com' },
   youtube: { name: 'YouTube', url: 'https://www.youtube.com' }
 };
@@ -732,7 +732,7 @@ async function launchApp(rawHost, appId, customUrl = '') {
   let appLink = '';
   let deepLinked = false;
   if (safeUrl) {
-    if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(safeUrl) || /[\s"'`\\;$|&<>]/.test(safeUrl)) {
+    if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(safeUrl) || /[\s"'`\\;$|<>]/.test(safeUrl)) {
       throw new Error('Invalid deep-link URL.');
     }
     appLink = safeUrl;

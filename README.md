@@ -90,19 +90,19 @@ FieldCast is reverse-proxy ready (`trust proxy` enabled, all stream/HLS/audio ro
 
 ## Chromebook Android App (APK)
 
-A signed, standalone ChromeOS-optimized Android APK is built at `dist/fieldcast-chromebook-v1.6.1.apk` (also downloadable from `https://fieldcast.<yourdomain>/downloads/fieldcast-chromebook.apk`).
+A signed, standalone ChromeOS-optimized Android APK is built at `dist/fieldcast-chromebook-v1.7.0.apk` (also downloadable from `https://fieldcast.<yourdomain>/downloads/fieldcast-chromebook.apk`).
 
 It runs **100% standalone** on your Chromebook using an embedded local ESPN (NFL, MLB, NCAAM, NCAAW, NBA) + Jellyfin/Plex/HDHomeRun/M3U proxy server — or open **Tuners & Lab → Chromebook App Engine** to point it at your FieldCast NPM/LAN URL (recommended for shared favorites, Google TV Streamer Remote control, and FFmpeg HDHomeRun transcoding). If you already saved favorites while in Standalone mode, click **★ Push Standalone Favorites → Server** right after switching to your remote URL!
 
 ### Installing on a Chromebook (ADB Sideload)
 
 1. On your Chromebook, open **Settings → Advanced → Developers → Linux development environment** and enable **Develop Android apps → Enable ADB debugging** (requires one reboot).
-2. Copy `dist/fieldcast-chromebook-v1.6.1.apk` into your Chromebook's **Linux files** folder.
+2. Copy `dist/fieldcast-chromebook-v1.7.0.apk` into your Chromebook's **Linux files** folder.
 3. Open the Chromebook **Terminal** app and run:
    ```bash
    sudo apt update && sudo apt install -y adb
    adb connect arc
-   adb -s emulator-5554 install -r fieldcast-chromebook-v1.6.1.apk
+   adb -s emulator-5554 install -r fieldcast-chromebook-v1.7.0.apk
    ```
    *(If `adb devices` shows a different target ID such as `100.115.92.2:5555`, pass that ID to `-s`.)*
 4. Launch **FieldCast** right from your Chromebook app launcher!

@@ -17,10 +17,10 @@ window.MediaController = (function () {
   let sourceMeta = {};
   let networkBindings = {};
   let streamingFallback = 'smart';
-  let googleTvMeta = { configured: false, adbAvailable: false, host: '', captureChannel: null, apps: [] };
+  let googleTvMeta = { configured: false, adbAvailable: false, host: '', captureChannel: null, deepLinks: {}, defaultDeepLinks: {}, liveChannels: [], apps: [] };
   let currentGameBroadcasts = [];
   let currentGameContext = null;
-  let armedMlbTvAutoTune = null; // { gameId, preferredSide, shortName }
+  let armedLiveAutoTune = null; // { gameId, preferredSide, shortName }
   let currentChannel = null;
   let activeSessionId = null;
   let audioOnlyMode = false;
@@ -1028,11 +1028,20 @@ window.MediaController = (function () {
       { id: 'peacock', label: 'Peacock' },
       { id: 'max', label: 'Max' }
     ];
+    const hasMlbDirect = Boolean(currentGameContext?.sport === 'mlb' && currentGameContext?.mlbTv);
+    const hasEspnDirect = Boolean(currentGameContext?.espnWatch?.tvUrl);
+    const directBtnHtml = hasMlbDirect
+      ? `<button class="mlbtv-feed-btn ${currentGameContext.mlbTv.isLive ? 'is-live' : ''} overlay-direct-btn" id="ovDirectGameBtn" title="Jump straight into ${escapeHtml(currentGameContext.shortName || 'MLB game')} on MLB.TV">${currentGameContext.mlbTv.isLive ? '<span class="mlbtv-live-dot"></span>' : ''}⚡ MLB.TV Direct</button>`
+      : (hasEspnDirect
+        ? `<button class="mlbtv-feed-btn ${currentGameContext.espnWatch.isLive ? 'is-live' : ''} overlay-direct-btn" id="ovDirectGameBtn" title="Jump straight into ${escapeHtml(currentGameContext.shortName || 'game')} on ESPN">${currentGameContext.espnWatch.isLive ? '<span class="mlbtv-live-dot"></span>' : ''}⚡ ${escapeHtml(currentGameContext.espnWatch.network || 'ESPN')} Direct</button>`
+        : '');
+
     els.playerRemoteOverlay.innerHTML = `
       <div class="overlay-remote-head">
         <span>GTV REMOTE</span>
         <button class="overlay-close-btn" id="closeOverlayRemoteBtn" title="Hide remote">✕</button>
       </div>
+      ${directBtnHtml}
       <div class="overlay-dpad">
         <span></span>
         <button class="remote-btn" data-ov-key="up" title="Up">▲</button>
@@ -1054,11 +1063,20 @@ window.MediaController = (function () {
       </div>
     `;
     document.getElementById('closeOverlayRemoteBtn')?.addEventListener('click', () => setPlayerRemoteOverlay(false));
+    document.getElementById('ovDirectGameBtn')?.addEventListener('click', () => {
+      if (hasMlbDirect) launchMlbTvFeed(currentGameContext);
+      else if (hasEspnDirect) launchEspnWatchGame(currentGameContext);
+    });
     els.playerRemoteOverlay.querySelectorAll('[data-ov-key]').forEach(btn => {
       btn.addEventListener('click', () => sendStreamerKey(btn.dataset.ovKey, btn));
     });
     els.playerRemoteOverlay.querySelectorAll('[data-ov-app]').forEach(btn => {
-      btn.addEventListener('click', () => launchOnStreamer(btn.dataset.ovApp, true));
+      btn.addEventListener('click', () => {
+        const appId = btn.dataset.ovApp;
+        if (appId === 'mlbtv' && hasMlbDirect) launchMlbTvFeed(currentGameContext);
+        else if (appId === 'espn' && hasEspnDirect) launchEspnWatchGame(currentGameContext);
+        else launchOnStreamer(appId, true);
+      });
     });
   }
 
@@ -1477,7 +1495,7 @@ window.MediaController = (function () {
       };
       networkBindings = data.networkBindings || {};
       streamingFallback = data.streamingFallback || 'smart';
-      googleTvMeta = data.googleTv || { configured: false, adbAvailable: false, host: '', captureChannel: null, deepLinks: {}, apps: [] };
+      googleTvMeta = data.googleTv || { configured: false, adbAvailable: false, host: '', captureChannel: null, deepLinks: {}, defaultDeepLinks: {}, liveChannels: [], apps: [] };
       updateRemoteOverlayButton();
 
       // Auto-select first configured tab with channels if default Jellyfin is empty
@@ -1522,6 +1540,53 @@ window.MediaController = (function () {
     };
   }
 
+  function makeEspnWatchDirectTarget(game) {
+    const ew = game?.espnWatch;
+    if (!ew || !ew.tvUrl) return null;
+    const netLabel = ew.network || 'ESPN';
+    const label = ew.isLive ? `${netLabel} Direct` : `${netLabel} Watch`;
+    if (googleTvMeta.configured) {
+      return {
+        ...makeGoogleTvTarget('espn', netLabel),
+        name: label,
+        directUrl: ew.tvUrl,
+        webUrl: ew.webUrl || STREAMING_PROVIDERS.espn.webUrl,
+        isLiveFeed: Boolean(ew.isLive),
+        isEspnDirect: true
+      };
+    }
+    return {
+      ...makeStreamingTarget('espn', netLabel),
+      name: label,
+      webUrl: ew.webUrl || STREAMING_PROVIDERS.espn.webUrl,
+      directUrl: ew.webUrl || STREAMING_PROVIDERS.espn.webUrl,
+      isLiveFeed: Boolean(ew.isLive),
+      isEspnDirect: true
+    };
+  }
+
+  function launchEspnWatchGame(game, mode = null) {
+    const g = game || currentGameContext;
+    const ew = g?.espnWatch;
+    if (!ew) {
+      if (googleTvMeta.configured) return launchOnStreamer('espn', true, mode, { network: 'ESPN' });
+      launchStreamingTarget(STREAMING_PROVIDERS.espn);
+      return true;
+    }
+    const label = `${ew.network || 'ESPN'} · ${g?.shortName || ew.title || 'Live Game'}`;
+    if (googleTvMeta.configured) {
+      switchSourceTab('streamer');
+      toastCb(`Opening ${label} directly in ESPN on Google TV Streamer...`);
+      return launchOnStreamer('espn', true, mode, { network: ew.network || 'ESPN', url: ew.tvUrl });
+    }
+    launchStreamingTarget({
+      ...STREAMING_PROVIDERS.espn,
+      name: label,
+      webUrl: ew.webUrl || STREAMING_PROVIDERS.espn.webUrl
+    });
+    return true;
+  }
+
   function launchMlbTvFeed(game, feedOrSide = null, mode = null) {
     const g = game || currentGameContext;
     const mlbTv = g?.mlbTv;
@@ -1550,16 +1615,16 @@ window.MediaController = (function () {
     return true;
   }
 
-  function isMlbTvAutoTuneArmed(gameId) {
-    return Boolean(armedMlbTvAutoTune && String(armedMlbTvAutoTune.gameId) === String(gameId));
+  function isLiveAutoTuneArmed(gameId) {
+    return Boolean(armedLiveAutoTune && String(armedLiveAutoTune.gameId) === String(gameId));
   }
 
-  function toggleMlbTvAutoTune(game, preferredSide = null) {
+  function toggleLiveAutoTune(game, preferredSide = null) {
     const g = game || currentGameContext;
     if (!g?.id) return false;
-    if (isMlbTvAutoTuneArmed(g.id)) {
-      armedMlbTvAutoTune = null;
-      toastCb(`Cancelled MLB.TV auto-tune for ${g.shortName || 'game'}.`);
+    if (isLiveAutoTuneArmed(g.id)) {
+      armedLiveAutoTune = null;
+      toastCb(`Cancelled auto-tune for ${g.shortName || 'game'}.`);
       renderChannelPicker();
       return false;
     }
@@ -1567,29 +1632,65 @@ window.MediaController = (function () {
       launchMlbTvFeed(g, preferredSide);
       return false;
     }
-    armedMlbTvAutoTune = {
+    if (g.espnWatch?.isLive) {
+      launchEspnWatchGame(g);
+      return false;
+    }
+    if (g.status?.state === 'in') {
+      tuneMatchingChannel(g.broadcasts || currentGameBroadcasts, null, g);
+      return false;
+    }
+    armedLiveAutoTune = {
       gameId: String(g.id),
       preferredSide,
-      shortName: g.shortName || g.name || 'MLB game'
+      shortName: g.shortName || g.name || 'game'
     };
-    toastCb(`Armed MLB.TV auto-tune for ${armedMlbTvAutoTune.shortName} — will launch automatically the moment the feed goes live!`);
+    toastCb(`Armed auto-tune for ${armedLiveAutoTune.shortName} — will launch automatically the moment the game goes live!`);
     renderChannelPicker();
     return true;
   }
+
+  // Backward-compatible aliases
+  const isMlbTvAutoTuneArmed = isLiveAutoTuneArmed;
+  const toggleMlbTvAutoTune = toggleLiveAutoTune;
 
   function updateGameBroadcasts(broadcasts, game = null) {
     currentGameBroadcasts = Array.isArray(broadcasts) ? broadcasts : [];
     if (game !== undefined) {
       currentGameContext = game || null;
     }
-    // Check if an armed pregame MLB.TV feed just went live (MEDIA_ON)!
-    if (armedMlbTvAutoTune && game && String(game.id) === armedMlbTvAutoTune.gameId && game.mlbTv?.isLive) {
-      const armed = armedMlbTvAutoTune;
-      armedMlbTvAutoTune = null;
-      toastCb(`⚡ ${armed.shortName} MLB.TV feed is LIVE! Launching direct game feed now...`);
-      launchMlbTvFeed(game, armed.preferredSide);
+    // Check if an armed pregame game just went live (MLB.TV MEDIA_ON, ESPN Watch LIVE, or game state === 'in')!
+    if (armedLiveAutoTune && game && String(game.id) === armedLiveAutoTune.gameId) {
+      const armed = armedLiveAutoTune;
+      if (game.mlbTv?.isLive) {
+        armedLiveAutoTune = null;
+        toastCb(`⚡ ${armed.shortName} MLB.TV feed is LIVE! Launching direct game feed now...`);
+        launchMlbTvFeed(game, armed.preferredSide);
+      } else if (game.espnWatch?.isLive) {
+        armedLiveAutoTune = null;
+        toastCb(`⚡ ${armed.shortName} is LIVE on ${game.espnWatch.network || 'ESPN'}! Launching direct stream now...`);
+        launchEspnWatchGame(game);
+      } else if (game.status?.state === 'in') {
+        armedLiveAutoTune = null;
+        toastCb(`⚡ ${armed.shortName} just went LIVE! Tuning broadcast now...`);
+        tuneMatchingChannel(currentGameBroadcasts, null, game);
+      }
     }
+    if (remoteOverlayOpen) renderPlayerRemoteOverlay();
     renderChannelPicker();
+  }
+
+  function hasDirectChannelUrlForNetwork(net) {
+    const canon = canonicalNetworkName(net);
+    if (!canon) return '';
+    const customEntry = Object.entries(googleTvMeta.deepLinks || {}).find(
+      ([k, v]) => v && canonicalNetworkName(k) === canon
+    );
+    if (customEntry) return customEntry[1];
+    const defEntry = Object.entries(googleTvMeta.defaultDeepLinks || {}).find(
+      ([k, v]) => v && canonicalNetworkName(k) === canon
+    );
+    return defEntry ? defEntry[1] : '';
   }
 
   function findBestMatchForBroadcasts(broadcasts, game = null) {
@@ -1609,6 +1710,19 @@ window.MediaController = (function () {
             isLiveFeed: Boolean(targetGame.mlbTv.isLive),
             isMlbTv: true
           };
+        }
+        if ((bound.appId === 'espn' || bound.id === 'espn') && targetGame?.espnWatch?.tvUrl) {
+          return {
+            ...bound,
+            directUrl: bound.isGoogleTv ? targetGame.espnWatch.tvUrl : targetGame.espnWatch.webUrl,
+            webUrl: targetGame.espnWatch.webUrl,
+            isLiveFeed: Boolean(targetGame.espnWatch.isLive),
+            isEspnDirect: true
+          };
+        }
+        if (bound.isGoogleTv && (bound.appId === 'yttv' || bound.id === 'yttv')) {
+          const directChUrl = hasDirectChannelUrlForNetwork(net);
+          if (directChUrl) return { ...bound, directUrl: directChUrl, isDirectChannel: true };
         }
         return bound;
       }
@@ -1637,12 +1751,29 @@ window.MediaController = (function () {
       if (!fallback || fallback.appId === 'mlbtv' || fallback.id === 'mlbtv') {
         return makeMlbTvDirectTarget(targetGame);
       }
+      if ((fallback.appId === 'espn' || fallback.id === 'espn') && targetGame?.espnWatch?.tvUrl) {
+        return makeEspnWatchDirectTarget(targetGame);
+      }
       return fallback;
     }
 
-    // 5. Streaming service / Google TV Streamer fallback
-    if (!nets.length) return null;
-    return resolveStreamingFallback(nets);
+    // 5. Streaming service / Google TV Streamer fallback — upgrade ESPN to direct game stream & YTTV to direct channel URL
+    const fallback = nets.length ? resolveStreamingFallback(nets) : null;
+    if (targetGame?.espnWatch?.tvUrl && (!fallback || fallback.appId === 'espn' || fallback.id === 'espn')) {
+      return makeEspnWatchDirectTarget(targetGame);
+    }
+    if (fallback?.isGoogleTv && (fallback.appId === 'yttv' || fallback.id === 'yttv')) {
+      const directChUrl = hasDirectChannelUrlForNetwork(fallback.networkLabel || nets[0]);
+      if (directChUrl) {
+        return {
+          ...fallback,
+          name: `${fallback.networkLabel || 'YTTV'} Direct`,
+          directUrl: directChUrl,
+          isDirectChannel: true
+        };
+      }
+    }
+    return fallback;
   }
 
   function tuneMatchingChannel(broadcasts, mode = null, game = null) {
@@ -1722,32 +1853,71 @@ window.MediaController = (function () {
       ? (googleTvMeta.atvPaired ? 'TV Remote v2' : 'unpaired')
       : (googleTvMeta.adbAvailable ? 'ADB' : 'no adb');
 
-    // Render direct MLB.TV game feed buttons right inside Streamer tab when watching an MLB game
-    const mlbGame = currentGameContext?.sport === 'mlb' && currentGameContext?.mlbTv ? currentGameContext : null;
-    let mlbBarHtml = '';
-    if (mlbGame) {
-      const mlbTv = mlbGame.mlbTv;
-      const enFeeds = (mlbTv.feeds || []).filter(f => f.language === 'en').slice(0, 3);
-      const displayFeeds = enFeeds.length ? enFeeds : (mlbTv.feeds || []).slice(0, 2);
-      const armed = isMlbTvAutoTuneArmed(mlbGame.id);
-      mlbBarHtml = `
-        <div class="remote-mlbtv-bar">
-          <span class="remote-mlbtv-label">⚾ MLB.TV ${mlbTv.isLive ? 'LIVE' : 'FEED'}</span>
-          ${displayFeeds.length
-            ? displayFeeds.map(f => `
-                <button class="mlbtv-feed-btn ${f.isLive ? 'is-live' : ''}" data-mlbtv-feed="${escapeHtml(f.id)}" title="Open ${escapeHtml(f.name)} directly in MLB.TV on Streamer">
-                  ${f.isLive ? '<span class="mlbtv-live-dot"></span>' : ''}${escapeHtml(f.callSign || f.name)}${f.homeAway ? ` (${escapeHtml(f.homeAway)})` : ''}
-                </button>
-              `).join('')
-            : `<button class="mlbtv-feed-btn ${mlbTv.isLive ? 'is-live' : ''}" data-mlbtv-feed="" title="Open MLB.TV game hub on Streamer">Open Game</button>`
-          }
-          ${!mlbTv.isLive && mlbGame.status?.state === 'pre'
-            ? `<button class="mlbtv-auto-btn ${armed ? 'armed' : ''}" id="remoteMlbAutoBtn" title="Automatically launch MLB.TV live feed on Streamer when broadcast goes live">${armed ? '✓ Auto-Tune Armed' : '🔔 Auto-Tune When Live'}</button>`
-            : ''
-          }
-        </div>
-      `;
+    // Render direct game feed bar (MLB.TV feeds, ESPN Watch direct game stream, or universal pregame Auto-Tune)
+    const activeGame = currentGameContext;
+    const mlbGame = activeGame?.sport === 'mlb' && activeGame?.mlbTv ? activeGame : null;
+    const espnGame = activeGame?.espnWatch?.tvUrl ? activeGame : null;
+    const armed = activeGame ? isLiveAutoTuneArmed(activeGame.id) : false;
+    const isPregame = activeGame?.status?.state === 'pre';
+    const isAlreadyLiveDirect = Boolean(mlbGame?.mlbTv?.isLive || espnGame?.espnWatch?.isLive);
+
+    let directBarHtml = '';
+    if (mlbGame || espnGame || (activeGame && isPregame && currentGameBroadcasts.length)) {
+      const parts = [];
+      if (mlbGame) {
+        const mlbTv = mlbGame.mlbTv;
+        const enFeeds = (mlbTv.feeds || []).filter(f => f.language === 'en').slice(0, 3);
+        const displayFeeds = enFeeds.length ? enFeeds : (mlbTv.feeds || []).slice(0, 2);
+        parts.push(`<span class="remote-mlbtv-label">⚾ MLB.TV ${mlbTv.isLive ? 'LIVE' : 'FEED'}</span>`);
+        if (displayFeeds.length) {
+          parts.push(...displayFeeds.map(f => `
+            <button class="mlbtv-feed-btn ${f.isLive ? 'is-live' : ''}" data-mlbtv-feed="${escapeHtml(f.id)}" title="Open ${escapeHtml(f.name)} directly in MLB.TV on Streamer">
+              ${f.isLive ? '<span class="mlbtv-live-dot"></span>' : ''}${escapeHtml(f.callSign || f.name)}${f.homeAway ? ` (${escapeHtml(f.homeAway)})` : ''}
+            </button>
+          `));
+        } else {
+          parts.push(`<button class="mlbtv-feed-btn ${mlbTv.isLive ? 'is-live' : ''}" data-mlbtv-feed="" title="Open MLB.TV game hub on Streamer">Open Game</button>`);
+        }
+      }
+      if (espnGame) {
+        const ew = espnGame.espnWatch;
+        if (!mlbGame) {
+          parts.push(`<span class="remote-mlbtv-label">⚡ DIRECT GAME</span>`);
+        }
+        parts.push(`
+          <button class="mlbtv-feed-btn ${ew.isLive ? 'is-live' : ''}" id="remoteEspnDirectBtn" title="Jump straight into ${escapeHtml(ew.title || espnGame.shortName || 'game')} inside the ESPN app (zero menu navigation)">
+            ${ew.isLive ? '<span class="mlbtv-live-dot"></span>' : ''}⚡ ${escapeHtml(ew.network || 'ESPN')} Direct${ew.isLive ? ' · LIVE' : ''}
+          </button>
+        `);
+      }
+      if (!isAlreadyLiveDirect && isPregame && activeGame) {
+        if (!mlbGame && !espnGame) {
+          parts.push(`<span class="remote-mlbtv-label">⚡ ${escapeHtml(activeGame.shortName || 'GAME')}</span>`);
+        }
+        parts.push(`<button class="mlbtv-auto-btn ${armed ? 'armed' : ''}" id="remoteLiveAutoBtn" title="Automatically launch this game's direct feed or channel on Streamer the moment it goes live">${armed ? '✓ Auto-Tune Armed' : '🔔 Auto-Tune When Live'}</button>`);
+      }
+      directBarHtml = `<div class="remote-mlbtv-bar">${parts.join('')}</div>`;
     }
+
+    // 1-Click Live Channels grid (built-in YouTube TV sports channels + user custom deep-links)
+    const liveChannels = Array.isArray(googleTvMeta.liveChannels) ? googleTvMeta.liveChannels : [];
+    const activeBroadcastCanon = new Set(expandBroadcastTokens(currentGameBroadcasts));
+    const liveChannelsHtml = liveChannels.length
+      ? `
+        <div class="remote-channels-bar">
+          <div class="remote-channels-head">
+            <span class="remote-channels-label">⚡ 1-Click Live Channels (Zero Menu)</span>
+            <span class="remote-channels-sub">YouTube TV</span>
+          </div>
+          <div class="remote-channels-grid">
+            ${liveChannels.map((ch, idx) => {
+              const isGameMatch = activeBroadcastCanon.has(canonicalNetworkName(ch.network));
+              return `<button class="remote-ch-pill ${isGameMatch ? 'is-match' : ''}" data-live-ch-idx="${idx}" title="Jump straight to ${escapeHtml(ch.network)} live on Streamer (${ch.custom ? 'Custom URL' : 'Built-in YTTV'})">${isGameMatch ? '<span class="mlbtv-live-dot"></span>' : ''}${escapeHtml(ch.label || ch.network)}</button>`;
+            }).join('')}
+          </div>
+        </div>
+      `
+      : '';
 
     els.streamerRemotePane.innerHTML = `
       <div class="remote-top-bar">
@@ -1762,7 +1932,9 @@ window.MediaController = (function () {
         </div>
       </div>
 
-      ${mlbBarHtml}
+      ${directBarHtml}
+
+      ${liveChannelsHtml}
 
       <div class="remote-apps-row">
         ${apps.map(a => `<button class="remote-app-pill" data-gtv-app="${escapeHtml(a.id)}" title="Launch ${escapeHtml(a.name)} on Google TV Streamer">${escapeHtml(a.name)}</button>`).join('')}
@@ -1815,8 +1987,19 @@ window.MediaController = (function () {
     els.streamerRemotePane.querySelectorAll('[data-mlbtv-feed]').forEach(btn => {
       btn.addEventListener('click', () => launchMlbTvFeed(mlbGame, btn.dataset.mlbtvFeed || null));
     });
-    document.getElementById('remoteMlbAutoBtn')?.addEventListener('click', () => {
-      toggleMlbTvAutoTune(mlbGame);
+    document.getElementById('remoteEspnDirectBtn')?.addEventListener('click', () => {
+      launchEspnWatchGame(espnGame);
+    });
+    document.getElementById('remoteLiveAutoBtn')?.addEventListener('click', () => {
+      toggleLiveAutoTune(activeGame);
+    });
+
+    els.streamerRemotePane.querySelectorAll('[data-live-ch-idx]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const ch = liveChannels[Number(btn.dataset.liveChIdx)];
+        if (!ch || !ch.url) return;
+        launchOnStreamer('yttv', true, null, { network: ch.network, url: ch.url });
+      });
     });
 
     els.streamerRemotePane.querySelectorAll('[data-gtv-app]').forEach(btn => {
@@ -1824,6 +2007,8 @@ window.MediaController = (function () {
         const appId = btn.dataset.gtvApp;
         if (appId === 'mlbtv' && mlbGame?.mlbTv?.liveUrl) {
           launchMlbTvFeed(mlbGame);
+        } else if (appId === 'espn' && espnGame?.espnWatch?.tvUrl) {
+          launchEspnWatchGame(espnGame);
         } else {
           launchOnStreamer(appId, true);
         }
@@ -2062,13 +2247,19 @@ window.MediaController = (function () {
   function renderDeepLinksForm(savedDeepLinks = {}) {
     if (!els.googleTvDeepLinksGrid) return;
     const links = savedDeepLinks || {};
+    const defaults = googleTvMeta.defaultDeepLinks || {};
     els.googleTvDeepLinksGrid.innerHTML = BINDABLE_NETWORKS.map(net => {
-      const entry = Object.entries(links).find(([k]) => canonicalNetworkName(k) === canonicalNetworkName(net));
+      const canon = canonicalNetworkName(net);
+      const entry = Object.entries(links).find(([k]) => canonicalNetworkName(k) === canon);
       const val = entry ? String(entry[1] || '') : '';
+      const builtInEntry = Object.entries(defaults).find(([k, v]) => v && canonicalNetworkName(k) === canon);
+      const placeholder = builtInEntry
+        ? 'Built-in YTTV live link ready — paste to override'
+        : 'Paste local https://tv.youtube.com/watch/... URL';
       return `
         <label class="field-label">
-          <span>${escapeHtml(net)}</span>
-          <input type="url" data-deeplink-net="${escapeHtml(net)}" value="${escapeHtml(val)}" placeholder="https://tv.youtube.com/watch/..." />
+          <span>${escapeHtml(net)}${builtInEntry && !val ? ' <em style="color:var(--accent-green);font-style:normal;font-size:10px;">✓ built-in</em>' : ''}</span>
+          <input type="url" data-deeplink-net="${escapeHtml(net)}" value="${escapeHtml(val)}" placeholder="${escapeHtml(placeholder)}" />
         </label>
       `;
     }).join('');
@@ -2380,6 +2571,9 @@ window.MediaController = (function () {
     tuneMatchingChannel,
     launchOnStreamer,
     launchMlbTvFeed,
+    launchEspnWatchGame,
+    toggleLiveAutoTune,
+    isLiveAutoTuneArmed,
     toggleMlbTvAutoTune,
     isMlbTvAutoTuneArmed,
     tuneCaptureChannel,

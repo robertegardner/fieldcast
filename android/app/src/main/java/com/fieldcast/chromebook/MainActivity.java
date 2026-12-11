@@ -223,7 +223,7 @@ public class MainActivity extends Activity {
             try {
                 return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
             } catch (Exception e) {
-                return "1.6.1";
+                return "1.7.0";
             }
         }
 
@@ -232,7 +232,7 @@ public class MainActivity extends Activity {
             try {
                 return (int) getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode();
             } catch (Exception e) {
-                return 12;
+                return 13;
             }
         }
 
