@@ -1853,7 +1853,9 @@
   window.FieldCastApp = {
     getActiveContext() {
       const g = state.summary?.game || state.scoreboard?.games?.find(x => String(x.id) === String(state.selectedGameId));
-      const gameLabel = g ? `${g.away?.abbr || 'AWY'} ${g.away?.score ?? 0} - ${g.home?.score ?? 0} ${g.home?.abbr || 'HOM'}` : '';
+      const awayAbbr = g?.away?.abbreviation || g?.away?.abbr || 'AWY';
+      const homeAbbr = g?.home?.abbreviation || g?.home?.abbr || 'HOM';
+      const gameLabel = g ? `${awayAbbr} ${g.away?.score ?? 0} - ${g.home?.score ?? 0} ${homeAbbr}` : '';
       return {
         sport: state.sport,
         gameId: state.selectedGameId,
