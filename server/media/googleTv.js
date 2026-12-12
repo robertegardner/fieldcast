@@ -8,12 +8,16 @@
  */
 
 const fs = require('fs');
+const http = require('http');
 const net = require('net');
 const path = require('path');
 const { execFile, spawnSync } = require('child_process');
 
 const ADB_HOME = path.join(__dirname, '..', '..', 'data', 'adb-home');
 const ADB_TIMEOUT_MS = 10000;
+const HELPER_PACKAGE = 'com.fieldcast.adbhelper';
+const HELPER_BRIDGE_PORT = 8765;
+const HELPER_APK_PATH = path.join(__dirname, '..', '..', 'dist', 'fieldcast-adb-helper.apk');
 
 let adbAvailable = null;
 const activePortScans = new Map(); // hostIp -> Promise<result>
@@ -624,6 +628,52 @@ async function promoteToTcpip5555(activeTarget, opts = {}) {
   return activeTarget;
 }
 
+function queryHelperBridge(rawHost, endpoint = '/status', { method = 'GET', timeoutMs = 1300 } = {}) {
+  const hostIp = extractHostIp(rawHost);
+  if (!hostIp) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
+    const req = http.request({
+      host: hostIp,
+      port: HELPER_BRIDGE_PORT,
+      path: endpoint,
+      method,
+      timeout: timeoutMs,
+      headers: { Accept: 'application/json' }
+    }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => {
+        if (body.length < 32768) body += chunk;
+      });
+      res.on('end', () => {
+        try {
+          const parsed = JSON.parse(body);
+          finish({ statusCode: res.statusCode, ...parsed });
+        } catch {
+          finish(null);
+        }
+      });
+    });
+    req.on('timeout', () => {
+      req.destroy();
+      finish(null);
+    });
+    req.on('error', () => finish(null));
+    req.end();
+  });
+}
+
+async function triggerHelperEnableAdb(rawHost, { forceToggle = false } = {}) {
+  const endpoint = forceToggle ? '/enable-adb?toggle=1' : '/enable-adb';
+  return queryHelperBridge(rawHost, endpoint, { method: 'POST', timeoutMs: 3500 });
+}
+
 async function ensureConnected(rawHost, opts = {}) {
   const configuredTarget = normalizeTarget(rawHost);
   if (!configuredTarget) {
@@ -637,24 +687,56 @@ async function ensureConnected(rawHost, opts = {}) {
   if (cachedTarget) candidates.push(cachedTarget);
   if (!candidates.includes(configuredTarget)) candidates.push(configuredTarget);
 
+  const finalizeConnected = async (connectedTarget) => {
+    let finalTarget = connectedTarget;
+    if (opts.keepTcpip5555 && !connectedTarget.endsWith(':5555')) {
+      finalTarget = await promoteToTcpip5555(connectedTarget, opts);
+    }
+    resolvedTargets.set(hostIp, finalTarget);
+    if (finalTarget !== configuredTarget && typeof opts.onTargetResolved === 'function') {
+      try { opts.onTargetResolved(finalTarget); } catch {}
+    }
+    return finalTarget;
+  };
+
   let lastErr = '';
   for (const cand of candidates) {
     const res = await tryConnectTarget(cand);
     if (res.ok) {
-      let finalTarget = cand;
-      if (opts.keepTcpip5555 && !cand.endsWith(':5555')) {
-        finalTarget = await promoteToTcpip5555(cand, opts);
-      }
-      resolvedTargets.set(hostIp, finalTarget);
-      if (finalTarget !== configuredTarget && typeof opts.onTargetResolved === 'function') {
-        try { opts.onTargetResolved(finalTarget); } catch {}
-      }
-      return finalTarget;
+      return finalizeConnected(cand);
     }
     if (res.unauthorized) {
       throw new Error(`Connected to ${cand}, awaiting authorization — open Channel 0 (or TV screen), check "Always allow from this computer", press OK, then try again.`);
     }
     lastErr = res.reason || lastErr;
+  }
+
+  // Fast path via FieldCast ADB Helper app on :8765 (instant port lookup + on-demand Wireless Debugging re-enable!)
+  const helperStatus = await queryHelperBridge(hostIp, '/status', { timeoutMs: 1200 });
+  if (helperStatus) {
+    let activeStatus = helperStatus;
+    if (helperStatus.hasWriteSecureSettings && helperStatus.adbWifiEnabled !== 1) {
+      const triggered = await triggerHelperEnableAdb(hostIp, { forceToggle: false });
+      if (triggered) activeStatus = triggered;
+      await new Promise(r => setTimeout(r, 1200));
+      const refreshed = await queryHelperBridge(hostIp, '/status', { timeoutMs: 1200 });
+      if (refreshed) activeStatus = refreshed;
+    }
+
+    const helperPorts = [activeStatus.adbTlsPort, activeStatus.adbTcpPort]
+      .filter(p => Number.isInteger(p) && p > 0 && p <= 65535);
+    for (const p of helperPorts) {
+      const helperTarget = `${hostIp}:${p}`;
+      if (candidates.includes(helperTarget)) continue;
+      const res = await tryConnectTarget(helperTarget);
+      if (res.ok) {
+        return finalizeConnected(helperTarget);
+      }
+      if (res.unauthorized) {
+        throw new Error(`Helper reported ${helperTarget}, awaiting authorization — approve "Always allow from this computer" on Channel 0, then try again.`);
+      }
+      lastErr = res.reason || lastErr;
+    }
   }
 
   // Self-heal via attached ADB devices -> mDNS -> Direct IP TCP port scan (works without mDNS!)
@@ -665,20 +747,27 @@ async function ensureConnected(rawHost, opts = {}) {
   if (discovered && !candidates.includes(discovered)) {
     const res = await tryConnectTarget(discovered);
     if (res.ok) {
-      let finalTarget = discovered;
-      if (opts.keepTcpip5555 && !discovered.endsWith(':5555')) {
-        finalTarget = await promoteToTcpip5555(discovered, opts);
-      }
-      resolvedTargets.set(hostIp, finalTarget);
-      if (typeof opts.onTargetResolved === 'function') {
-        try { opts.onTargetResolved(finalTarget); } catch {}
-      }
-      return finalTarget;
+      return finalizeConnected(discovered);
     }
     if (res.unauthorized) {
       throw new Error(`Auto-discovered ${discovered}, awaiting authorization — approve "Always allow from this computer" on Channel 0, then try again.`);
     }
     lastErr = res.reason || lastErr;
+  }
+
+  // Final self-heal: if FieldCast ADB Helper is present with WRITE_SECURE_SETTINGS, force-toggle Wireless Debugging (0 -> 1) and retry once
+  if (helperStatus && helperStatus.hasWriteSecureSettings) {
+    const toggled = await triggerHelperEnableAdb(hostIp, { forceToggle: true });
+    await new Promise(r => setTimeout(r, 1600));
+    const toggledPort = (toggled && Number.isInteger(toggled.adbTlsPort) && toggled.adbTlsPort > 0)
+      ? `${hostIp}:${toggled.adbTlsPort}`
+      : await findLiveTargetForHost(hostIp, { allowPortScan: true });
+    if (toggledPort) {
+      const res = await tryConnectTarget(toggledPort);
+      if (res.ok) {
+        return finalizeConnected(toggledPort);
+      }
+    }
   }
 
   throw new Error(
@@ -1105,6 +1194,165 @@ async function openPlayStoreForApp(rawHost, appId, opts = {}) {
   };
 }
 
+function getHelperApkPath() {
+  return fs.existsSync(HELPER_APK_PATH) ? HELPER_APK_PATH : '';
+}
+
+async function getHelperStatus(rawHost, opts = {}) {
+  const apkPath = getHelperApkPath();
+  const hostIp = extractHostIp(rawHost);
+  const base = {
+    ok: true,
+    packageName: HELPER_PACKAGE,
+    bridgePort: HELPER_BRIDGE_PORT,
+    apkAvailable: Boolean(apkPath),
+    reachable: false,
+    installed: false,
+    hasWriteSecureSettings: false,
+    adbWifiEnabled: null,
+    adbTlsPort: 0,
+    adbTcpPort: 0,
+    serviceRunning: false,
+    version: ''
+  };
+  if (!hostIp) return base;
+
+  // 1. Fast LAN HTTP bridge probe (works even when ADB is currently disconnected!)
+  const bridge = await queryHelperBridge(hostIp, '/status', { timeoutMs: 1400 });
+  if (bridge && bridge.app === HELPER_PACKAGE) {
+    return {
+      ...base,
+      reachable: true,
+      installed: true,
+      hasWriteSecureSettings: Boolean(bridge.hasWriteSecureSettings),
+      adbWifiEnabled: bridge.adbWifiEnabled,
+      adbEnabled: bridge.adbEnabled,
+      adbAllowedConnectionTime: bridge.adbAllowedConnectionTime,
+      adbTlsPort: bridge.adbTlsPort || 0,
+      adbTcpPort: bridge.adbTcpPort || 0,
+      serviceRunning: Boolean(bridge.serviceRunning),
+      uptimeSec: bridge.uptimeSec || 0,
+      applyCount: bridge.applyCount || 0,
+      lastReason: bridge.lastReason || '',
+      lastAppliedAt: bridge.lastAppliedAt || 0,
+      version: bridge.version || '',
+      model: bridge.model || ''
+    };
+  }
+
+  // 2. Fallback: quick ADB check (only if explicitly allowed & ADB is available)
+  if (opts.checkAdb !== false && hasAdb()) {
+    try {
+      const target = await ensureConnected(rawHost, { ...opts, keepTcpip5555: false });
+      const { stdout: pathOut } = await runAdb(['-s', target, 'shell', 'pm', 'path', HELPER_PACKAGE], 4000).catch(() => ({ stdout: '' }));
+      const installed = Boolean(pathOut && pathOut.includes('package:'));
+      let hasPerm = false;
+      if (installed) {
+        try {
+          const { stdout: dumpOut } = await runAdb(['-s', target, 'shell', 'dumpsys', 'package', HELPER_PACKAGE], 5000);
+          hasPerm = /WRITE_SECURE_SETTINGS:\s*granted=true/i.test(dumpOut);
+        } catch {}
+      }
+      let adbWifi = null;
+      try {
+        const { stdout: wifiOut } = await runAdb(['-s', target, 'shell', 'settings', 'get', 'global', 'adb_wifi_enabled'], 3000);
+        if (/^[01]$/.test(wifiOut.trim())) adbWifi = Number(wifiOut.trim());
+      } catch {}
+      return {
+        ...base,
+        target,
+        installed,
+        hasWriteSecureSettings: hasPerm,
+        adbWifiEnabled: adbWifi
+      };
+    } catch {
+      // ADB unreachable and bridge unreachable -> report cleanly
+    }
+  }
+
+  return base;
+}
+
+async function installHelperApp(rawHost, opts = {}) {
+  const apkPath = getHelperApkPath();
+  if (!apkPath) {
+    throw new Error('FieldCast ADB Helper APK (dist/fieldcast-adb-helper.apk) is missing on this server.');
+  }
+  const target = await ensureConnected(rawHost, { ...opts, keepTcpip5555: false });
+  const hostIp = extractHostIp(target);
+
+  // 1. Sideload APK via ADB (-r replace existing, -g grant runtime permissions)
+  const { stdout: installOut, stderr: installErr } = await runAdb(
+    ['-s', target, 'install', '-r', '-g', apkPath],
+    35000
+  );
+  const installCombined = `${installOut}\n${installErr}`;
+  if (!/Success/i.test(installCombined)) {
+    throw new Error(`ADB install did not report Success: ${installCombined.trim() || 'unknown error'}`);
+  }
+
+  // 2. Grant WRITE_SECURE_SETTINGS + battery/hibernation exemptions so BootReceiver & service survive forever
+  const steps = [];
+  const tryShell = async (label, args) => {
+    try {
+      await runAdb(['-s', target, 'shell', ...args], 6000);
+      steps.push({ step: label, ok: true });
+      return true;
+    } catch (err) {
+      steps.push({ step: label, ok: false, error: err.message });
+      return false;
+    }
+  };
+
+  const grantedWriteSecure = await tryShell('WRITE_SECURE_SETTINGS', [
+    'pm', 'grant', HELPER_PACKAGE, 'android.permission.WRITE_SECURE_SETTINGS'
+  ]);
+  await tryShell('deviceidle_whitelist', ['dumpsys', 'deviceidle', 'whitelist', `+${HELPER_PACKAGE}`]);
+  await tryShell('run_in_background', ['appops', 'set', HELPER_PACKAGE, 'RUN_IN_BACKGROUND', 'allow']);
+  await tryShell('run_any_in_background', ['appops', 'set', HELPER_PACKAGE, 'RUN_ANY_IN_BACKGROUND', 'allow']);
+  await tryShell('disable_auto_revoke', ['appops', 'set', HELPER_PACKAGE, 'AUTO_REVOKE_PERMISSIONS_IF_UNUSED', 'ignore']);
+  await tryShell('post_notifications', ['pm', 'grant', HELPER_PACKAGE, 'android.permission.POST_NOTIFICATIONS']);
+  await tryShell('disable_7day_auth_expiry', ['settings', 'put', 'global', 'adb_allowed_connection_time', '0']);
+  await tryShell('enable_adb_wifi', ['settings', 'put', 'global', 'adb_wifi_enabled', '1']);
+
+  // 3. Start persistent foreground service (clears fresh-install stopped state without interrupting video)
+  const startedFgs = await tryShell('start_foreground_service', [
+    'am', 'start-foreground-service', '-n', `${HELPER_PACKAGE}/.AdbKeepAliveService`
+  ]);
+  if (!startedFgs) {
+    await tryShell('start_service', ['am', 'startservice', '-n', `${HELPER_PACKAGE}/.AdbKeepAliveService`]);
+  }
+
+  await new Promise(r => setTimeout(r, 1200));
+  let bridge = await queryHelperBridge(hostIp, '/status', { timeoutMs: 1800 });
+
+  // If OEM kept freshly installed package in stopped state until an Activity opens once, briefly start MainActivity
+  if (!bridge) {
+    await tryShell('launch_helper_once', ['am', 'start', '-n', `${HELPER_PACKAGE}/.MainActivity`]);
+    await new Promise(r => setTimeout(r, 1500));
+    bridge = await queryHelperBridge(hostIp, '/status', { timeoutMs: 2000 });
+  }
+
+  let finalTarget = target;
+  if (opts.keepTcpip5555 && !target.endsWith(':5555')) {
+    finalTarget = await promoteToTcpip5555(target, opts);
+  }
+
+  return {
+    ok: true,
+    target: finalTarget,
+    packageName: HELPER_PACKAGE,
+    bridgePort: HELPER_BRIDGE_PORT,
+    grantedWriteSecureSettings: Boolean(bridge?.hasWriteSecureSettings ?? grantedWriteSecure),
+    reachable: Boolean(bridge),
+    bridge: bridge || null,
+    steps,
+    message: bridge
+      ? `Installed & verified FieldCast ADB Helper v${bridge.version || '1.9.0'} on ${finalTarget} (WRITE_SECURE_SETTINGS ${bridge.hasWriteSecureSettings ? 'granted' : 'missing'}, bridge live on :${HELPER_BRIDGE_PORT}).`
+      : `Installed FieldCast ADB Helper on ${finalTarget} and granted WRITE_SECURE_SETTINGS (${grantedWriteSecure ? 'OK' : 'check permissions'}).`
+  };
+}
+
 function listSupportedApps() {
   return Object.values(TV_APPS).map(({ id, name, playStoreId }) => ({ id, name, playStoreId }));
 }
@@ -1120,6 +1368,11 @@ module.exports = {
   probeOpenTcpPorts,
   scanHostForAdbPort,
   checkAndMaintainTcpip5555,
+  queryHelperBridge,
+  triggerHelperEnableAdb,
+  getHelperApkPath,
+  getHelperStatus,
+  installHelperApp,
   testConnection,
   pairDevice,
   enableTcpip5555,
@@ -1130,5 +1383,7 @@ module.exports = {
   sendText,
   launchApp,
   listSupportedApps,
-  TV_APPS
+  TV_APPS,
+  HELPER_PACKAGE,
+  HELPER_BRIDGE_PORT
 };

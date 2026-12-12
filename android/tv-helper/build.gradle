@@ -1,0 +1,37 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.fieldcast.adbhelper'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+
+    defaultConfig {
+        applicationId 'com.fieldcast.adbhelper'
+        minSdk 28
+        targetSdk 34
+        versionCode 1
+        versionName '1.9.0'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Signed with debug keystore so FieldCast can 1-click sideload via `adb install -r -g`
+            signingConfig signingConfigs.debug
+        }
+        debug {
+            applicationIdSuffix '.debug'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // Pure Android SDK framework — zero external dependencies, ultra-tiny APK (< 50 KB)
+}

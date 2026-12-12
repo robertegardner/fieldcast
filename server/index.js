@@ -33,7 +33,7 @@ if (fs.existsSync(envPath)) {
 }
 
 const pkg = require('../package.json');
-const APP_VERSION = pkg.version || '1.8.1';
+const APP_VERSION = pkg.version || '1.9.0';
 
 const app = express();
 app.set('trust proxy', true);
@@ -290,6 +290,7 @@ app.get('/api/media/channels', async (req, res) => {
       defaultDeepLinks: deepLinkResolver.DEFAULT_YTTV_DEEP_LINKS,
       liveChannels,
       keepTcpip5555: Boolean(cfg.googleTv?.keepTcpip5555),
+      helperApkAvailable: Boolean(googleTv.getHelperApkPath()),
       apps: googleTv.listSupportedApps()
     }
   });
@@ -613,6 +614,46 @@ app.post('/api/streamer/install-app', async (req, res) => {
   }
 });
 
+app.get('/api/streamer/helper-status', async (req, res) => {
+  const cfg = loadConfig();
+  const host = String(req.query?.host || cfg.googleTv?.host || '').trim();
+  if (!host) return res.status(400).json({ ok: false, error: 'Google TV Streamer IP is not configured.' });
+  try {
+    const checkAdb = req.query?.checkAdb !== '0';
+    const result = await googleTv.getHelperStatus(host, { ...googleTvOpts(cfg), checkAdb });
+    res.json(result);
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/streamer/install-helper', async (req, res) => {
+  const cfg = loadConfig();
+  const host = String(req.body?.host || cfg.googleTv?.host || '').trim();
+  if (!host) return res.status(400).json({ ok: false, error: 'Google TV Streamer IP is not configured.' });
+  try {
+    const result = await googleTv.installHelperApp(host, googleTvOpts(cfg));
+    res.json(result);
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/streamer/helper-enable-adb', async (req, res) => {
+  const cfg = loadConfig();
+  const host = String(req.body?.host || cfg.googleTv?.host || '').trim();
+  if (!host) return res.status(400).json({ ok: false, error: 'Google TV Streamer IP is not configured.' });
+  try {
+    const result = await googleTv.triggerHelperEnableAdb(host, { forceToggle: Boolean(req.body?.toggle) });
+    if (!result) {
+      return res.status(502).json({ ok: false, error: `FieldCast ADB Helper bridge on ${googleTv.extractHostIp(host)}:${googleTv.HELPER_BRIDGE_PORT} did not respond.` });
+    }
+    res.json(result);
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err.message });
+  }
+});
+
 // Stream, transcoder & image proxies
 app.get('/api/media/transcode/:sessionId/:filename', transcoder.serveHlsFile);
 app.get('/api/media/proxy/audio', transcoder.handleAudioTranscodeProxy);
@@ -640,6 +681,15 @@ app.get('/downloads/fieldcast-chromebook.apk', (req, res) => {
     return res.status(404).json({ error: 'Chromebook APK not built yet.' });
   }
   res.download(apkPath, fileName);
+});
+
+// Direct download of the Google TV Streamer ADB Keep-Alive Helper APK
+app.get('/downloads/fieldcast-adb-helper.apk', (req, res) => {
+  const apkPath = googleTv.getHelperApkPath();
+  if (!apkPath) {
+    return res.status(404).json({ error: 'ADB Helper APK not built yet.' });
+  }
+  res.download(apkPath, 'fieldcast-adb-helper.apk');
 });
 
 // Local vendor bundle (offline-friendly HLS.js)

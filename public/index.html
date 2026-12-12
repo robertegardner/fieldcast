@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/styles.css?v=1.8.1" />
+  <link rel="stylesheet" href="/css/styles.css?v=1.9.0" />
 </head>
 <body class="layout-gamecast">
   <!-- TOP CONTROL HEADER -->
@@ -25,7 +25,7 @@
         <div class="brand-text">
           <div class="brand-title-row">
             <h1 class="brand-title">FIELDCAST</h1>
-            <span class="version-pill" id="appVersionBadge" title="FieldCast version">v1.8.1</span>
+            <span class="version-pill" id="appVersionBadge" title="FieldCast version">v1.9.0</span>
           </div>
           <span class="brand-sub" id="weekLabel">NFL LIVE</span>
         </div>
@@ -490,7 +490,7 @@
         <div>
           <h2 id="settingsTitle">Homelab Media &amp; Tuner Connections</h2>
           <p class="modal-sub">Saved locally on the FieldCast server in <code>data/config.json</code>. Credentials stay server-side.</p>
-          <div class="settings-version-tag" id="settingsVersionInfo">FieldCast Web v1.8.1</div>
+          <div class="settings-version-tag" id="settingsVersionInfo">FieldCast Web v1.9.0</div>
         </div>
         <button class="icon-btn icon-only" id="closeSettingsBtn" aria-label="Close settings">✕</button>
       </div>
@@ -596,13 +596,13 @@
               <button type="button" class="btn-ghost-sm test-conn-btn" id="testGoogleTvBtn" data-test="googletv">Test Remote</button>
             </div>
           </div>
-          <p class="modal-sub">Control a Google TV Streamer feeding an HDMI capture channel (e.g. Channel 0 on Plex/Jellyfin). <strong>Android TV Remote v2 (Recommended)</strong> uses fixed port <code>6466</code> permanently across every reboot — no Developer Options, no mDNS, and no port scanning needed.</p>
+          <p class="modal-sub">Control a Google TV Streamer feeding an HDMI capture channel (e.g. Channel 0 on Plex/Jellyfin). <strong>ADB + FieldCast ADB Helper (Recommended)</strong> gives the most reliable direct game/channel deep-links (YouTube TV, ESPN, MLB.TV, Netflix, Prime) and keeps Wireless Debugging active automatically across reboots.</p>
           <div class="form-grid-2">
             <label class="field-label">
               <span>Control Protocol</span>
               <select id="cfgGoogleTvMode">
-                <option value="atv">Android TV Remote v2 (Port 6466 — Survives Reboots)</option>
-                <option value="adb">ADB Wireless Debugging (Legacy / Advanced)</option>
+                <option value="adb">ADB Wireless Debugging + Helper App (Best Direct Links)</option>
+                <option value="atv">Android TV Remote v2 (Port 6466 — No Developer Options)</option>
               </select>
             </label>
             <label class="field-label">
@@ -638,6 +638,21 @@
 
           <!-- ADB-only controls (visible when Control Protocol = ADB) -->
           <div id="adbModeControls" class="hidden">
+            <!-- FieldCast ADB Keep-Alive Helper App -->
+            <div class="pair-details adb-helper-card" id="adbHelperCard" style="padding:10px 12px;margin-top:10px;">
+              <div class="adb-helper-head">
+                <span style="font-size:12px;font-weight:700;color:var(--text-primary);">⚡ FieldCast ADB Keep-Alive Helper App (Survives Reboots)</span>
+                <span class="adb-helper-pill" id="adbHelperBadge">Not checked</span>
+              </div>
+              <p class="modal-sub" style="margin:4px 0 8px;">Installs a tiny 43 KB companion app (<code>com.fieldcast.adbhelper</code>) on your Google TV Streamer and automatically grants <code>WRITE_SECURE_SETTINGS</code>. It re-enables <strong>Wireless Debugging</strong> automatically on every reboot/reconnect, disables the 7-day ADB timeout, and runs a <code>:8765</code> bridge for instant reconnection.</p>
+              <div class="btn-row" style="flex-wrap:wrap;gap:6px;">
+                <button type="button" class="btn-primary-sm" id="installAdbHelperBtn">⚡ Install / Update ADB Helper (1-Click)</button>
+                <button type="button" class="btn-ghost-sm" id="checkAdbHelperBtn">Check Status</button>
+                <button type="button" class="btn-ghost-sm" id="wakeAdbHelperBtn" title="Tell the Helper App on port 8765 to reset & re-enable Wireless Debugging right now">Wake Wireless ADB</button>
+              </div>
+              <div class="conn-status" id="adbHelperStatus"></div>
+            </div>
+
             <label class="direct-audio-check" style="margin-top:8px;">
               <input type="checkbox" id="cfgGoogleTvKeep5555" />
               <span>Auto-re-enable <code>:5555</code> after Streamer reboot (background watchdog scans the Streamer IP for Wireless Debugging and runs <code>adb tcpip 5555</code>)</span>
@@ -645,7 +660,7 @@
             <details class="pair-details">
               <summary>ADB Wireless Debugging Pairing</summary>
               <div class="pair-body">
-                <p class="modal-sub">Only needed for ADB mode (Settings → Developer Options → Wireless Debugging → Pair device with pairing code).</p>
+                <p class="modal-sub">Only needed for initial ADB pairing (Settings → Developer Options → Wireless Debugging → Pair device with pairing code).</p>
                 <div class="form-grid-3">
                   <label class="field-label">
                     <span>Pairing Port</span>
@@ -718,10 +733,10 @@
   <div class="toast hidden" id="toast"></div>
 
   <script src="/vendor/hls.min.js"></script>
-  <script src="/js/fieldRenderer.js?v=1.8.1"></script>
-  <script src="/js/courtRenderer.js?v=1.8.1"></script>
-  <script src="/js/diamondRenderer.js?v=1.8.1"></script>
-  <script src="/js/mediaController.js?v=1.8.1"></script>
-  <script src="/js/app.js?v=1.8.1"></script>
+  <script src="/js/fieldRenderer.js?v=1.9.0"></script>
+  <script src="/js/courtRenderer.js?v=1.9.0"></script>
+  <script src="/js/diamondRenderer.js?v=1.9.0"></script>
+  <script src="/js/mediaController.js?v=1.9.0"></script>
+  <script src="/js/app.js?v=1.9.0"></script>
 </body>
 </html>

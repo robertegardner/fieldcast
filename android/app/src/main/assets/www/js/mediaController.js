@@ -32,6 +32,9 @@ window.MediaController = (function () {
 
   let streamerAppsStatus = null; // Map<appId, { installed, installedPackage, playStoreId }>
   let streamerAppsChecking = false;
+  let streamerHelperStatus = null; // { reachable, installed, hasWriteSecureSettings, adbWifiEnabled, adbTlsPort, version }
+  let streamerHelperChecking = false;
+  let streamerHelperInstalling = false;
 
   const BINDABLE_NETWORKS = [
     'NBC', 'CBS', 'FOX', 'ABC', 'ESPN', 'ESPN2', 'ESPNU', 'ESPN+',
@@ -193,6 +196,11 @@ window.MediaController = (function () {
     els.cfgAtvPairCode = document.getElementById('cfgAtvPairCode');
     els.atvPairStatus = document.getElementById('atvPairStatus');
     els.adbModeControls = document.getElementById('adbModeControls');
+    els.adbHelperBadge = document.getElementById('adbHelperBadge');
+    els.adbHelperStatus = document.getElementById('adbHelperStatus');
+    els.installAdbHelperBtn = document.getElementById('installAdbHelperBtn');
+    els.checkAdbHelperBtn = document.getElementById('checkAdbHelperBtn');
+    els.wakeAdbHelperBtn = document.getElementById('wakeAdbHelperBtn');
     els.googleTvDeepLinksGrid = document.getElementById('googleTvDeepLinksGrid');
     els.cfgGoogleTvPairPort = document.getElementById('cfgGoogleTvPairPort');
     els.cfgGoogleTvPairCode = document.getElementById('cfgGoogleTvPairCode');
@@ -295,6 +303,9 @@ window.MediaController = (function () {
     document.getElementById('discoverGoogleTvBtn')?.addEventListener('click', discoverGoogleTv);
     document.getElementById('enableTcpip5555Btn')?.addEventListener('click', enableGoogleTvTcpip5555);
     document.getElementById('unlockDeepLinksBtn')?.addEventListener('click', unlockGoogleTvDeepLinks);
+    els.installAdbHelperBtn?.addEventListener('click', () => installAdbHelper({ fromSettings: true }));
+    els.checkAdbHelperBtn?.addEventListener('click', () => checkAdbHelperStatus(true, { fromSettings: true, checkAdb: true }));
+    els.wakeAdbHelperBtn?.addEventListener('click', wakeAdbViaHelper);
 
     // RedZone pop media button
     document.getElementById('rzPopMediaBtn')?.addEventListener('click', () => {
@@ -1520,6 +1531,170 @@ window.MediaController = (function () {
     }
   }
 
+  function updateAdbHelperSettingsUi(data, customMsg = '', statusClass = '') {
+    if (els.adbHelperBadge) {
+      if (data && data.reachable && data.hasWriteSecureSettings) {
+        els.adbHelperBadge.textContent = `ACTIVE v${data.version || '1.9.0'}`;
+        els.adbHelperBadge.className = 'adb-helper-pill ok';
+      } else if (data && data.installed && !data.hasWriteSecureSettings) {
+        els.adbHelperBadge.textContent = 'Needs Permission';
+        els.adbHelperBadge.className = 'adb-helper-pill warn';
+      } else if (data && data.installed) {
+        els.adbHelperBadge.textContent = 'Installed (Starting)';
+        els.adbHelperBadge.className = 'adb-helper-pill warn';
+      } else if (data && data.checked) {
+        els.adbHelperBadge.textContent = 'Not Installed';
+        els.adbHelperBadge.className = 'adb-helper-pill';
+      } else {
+        els.adbHelperBadge.textContent = 'Not checked';
+        els.adbHelperBadge.className = 'adb-helper-pill';
+      }
+    }
+    if (els.adbHelperStatus && customMsg !== null) {
+      els.adbHelperStatus.className = `conn-status${statusClass ? ' ' + statusClass : ''}`;
+      els.adbHelperStatus.textContent = customMsg;
+    }
+  }
+
+  async function checkAdbHelperStatus(showFeedback = false, opts = {}) {
+    const host = (opts.fromSettings ? els.cfgGoogleTvHost?.value : '') || googleTvMeta.host || els.cfgGoogleTvHost?.value || '';
+    const cleanHost = String(host).trim();
+    if (!cleanHost) {
+      if (showFeedback) {
+        updateAdbHelperSettingsUi(null, '✕ Enter your Google TV Streamer IP address above first.', 'err');
+      }
+      return null;
+    }
+    if (streamerHelperChecking) return streamerHelperStatus;
+    streamerHelperChecking = true;
+    if (showFeedback) {
+      updateAdbHelperSettingsUi(streamerHelperStatus, 'Checking FieldCast ADB Helper on Streamer (:8765)...', '');
+    }
+    try {
+      const checkAdbFlag = opts.checkAdb ? '1' : '0';
+      const res = await fetch(`/api/streamer/helper-status?host=${encodeURIComponent(cleanHost)}&checkAdb=${checkAdbFlag}`);
+      const data = await readJsonSafe(res);
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Helper check failed');
+      }
+      streamerHelperStatus = { ...data, checked: true };
+      if (data.reachable && data.hasWriteSecureSettings) {
+        const portInfo = data.adbTlsPort > 0
+          ? ` · Live ADB port :${data.adbTlsPort}`
+          : (data.adbTcpPort > 0 ? ` · TCP :${data.adbTcpPort}` : '');
+        const msg = `✓ Helper v${data.version || '1.9.0'} running on :${data.bridgePort} · WRITE_SECURE_SETTINGS granted · Wireless ADB ${data.adbWifiEnabled === 1 ? 'ON' : 'OFF'}${portInfo}`;
+        updateAdbHelperSettingsUi(streamerHelperStatus, msg, 'ok');
+        if (showFeedback) toastCb(msg);
+      } else if (data.installed) {
+        const msg = data.hasWriteSecureSettings
+          ? 'Helper is installed with WRITE_SECURE_SETTINGS, but bridge :8765 is starting — click Install / Update to restart service.'
+          : 'Helper is installed, but WRITE_SECURE_SETTINGS is not granted yet — click Install / Update ADB Helper to grant it automatically.';
+        updateAdbHelperSettingsUi(streamerHelperStatus, msg, 'err');
+        if (showFeedback) toastCb(msg);
+      } else {
+        const msg = 'ADB Helper App is not installed on your Streamer yet — click "Install / Update ADB Helper (1-Click)" to install it now.';
+        updateAdbHelperSettingsUi(streamerHelperStatus, showFeedback ? msg : '', '');
+        if (showFeedback) toastCb(msg);
+      }
+      renderStreamerRemote();
+      return streamerHelperStatus;
+    } catch (err) {
+      if (streamerHelperStatus === null) streamerHelperStatus = { checked: true, reachable: false, installed: false };
+      if (showFeedback) {
+        updateAdbHelperSettingsUi(streamerHelperStatus, `✕ ${err.message}`, 'err');
+        toastCb(`Helper status error: ${err.message}`);
+      }
+      renderStreamerRemote();
+      return null;
+    } finally {
+      streamerHelperChecking = false;
+    }
+  }
+
+  async function installAdbHelper(opts = {}) {
+    if (streamerHelperInstalling) return false;
+    const host = (opts.fromSettings ? els.cfgGoogleTvHost?.value : '') || googleTvMeta.host || els.cfgGoogleTvHost?.value || '';
+    const cleanHost = String(host).trim();
+    if (!cleanHost) {
+      updateAdbHelperSettingsUi(null, '✕ Enter your Google TV Streamer IP address above first.', 'err');
+      toastCb('Enter your Google TV Streamer IP address in Tuners & Lab first.');
+      return false;
+    }
+    streamerHelperInstalling = true;
+    if (els.installAdbHelperBtn) els.installAdbHelperBtn.disabled = true;
+    updateAdbHelperSettingsUi(streamerHelperStatus, 'Installing FieldCast ADB Helper APK over ADB, granting WRITE_SECURE_SETTINGS & starting keep-alive service...', '');
+    toastCb('Installing FieldCast ADB Helper on your Google TV Streamer (takes ~5 seconds)...');
+    renderStreamerRemote();
+    try {
+      const res = await fetch('/api/streamer/install-helper', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ host: cleanHost })
+      });
+      const data = await readJsonSafe(res);
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Failed installing ADB Helper App');
+      }
+      streamerHelperStatus = {
+        checked: true,
+        installed: true,
+        reachable: Boolean(data.reachable),
+        hasWriteSecureSettings: Boolean(data.grantedWriteSecureSettings),
+        adbWifiEnabled: data.bridge?.adbWifiEnabled ?? 1,
+        adbTlsPort: data.bridge?.adbTlsPort || 0,
+        adbTcpPort: data.bridge?.adbTcpPort || 0,
+        bridgePort: data.bridgePort || 8765,
+        version: data.bridge?.version || '1.9.0'
+      };
+      const okMsg = `✓ ${data.message || 'FieldCast ADB Helper installed & running!'}`;
+      updateAdbHelperSettingsUi(streamerHelperStatus, okMsg, 'ok');
+      toastCb(okMsg);
+      return true;
+    } catch (err) {
+      updateAdbHelperSettingsUi(streamerHelperStatus, `✕ ${err.message}`, 'err');
+      toastCb(`ADB Helper install failed: ${err.message}`);
+      return false;
+    } finally {
+      streamerHelperInstalling = false;
+      if (els.installAdbHelperBtn) els.installAdbHelperBtn.disabled = false;
+      renderStreamerRemote();
+    }
+  }
+
+  async function wakeAdbViaHelper() {
+    const host = (els.cfgGoogleTvHost?.value || googleTvMeta.host || '').trim();
+    if (!host) {
+      updateAdbHelperSettingsUi(null, '✕ Enter your Google TV Streamer IP address above first.', 'err');
+      return;
+    }
+    updateAdbHelperSettingsUi(streamerHelperStatus, 'Sending reset & re-enable signal to Helper App (:8765)...', '');
+    try {
+      const res = await fetch('/api/streamer/helper-enable-adb', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ host, toggle: true })
+      });
+      const data = await readJsonSafe(res);
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || data.message || 'Helper bridge did not respond');
+      }
+      streamerHelperStatus = {
+        ...data,
+        checked: true,
+        installed: true,
+        reachable: true
+      };
+      const portMsg = data.adbTlsPort > 0 ? ` (live port :${data.adbTlsPort})` : '';
+      const msg = `✓ Wireless Debugging re-enabled via Helper App${portMsg}!`;
+      updateAdbHelperSettingsUi(streamerHelperStatus, msg, 'ok');
+      toastCb(msg);
+      renderStreamerRemote();
+    } catch (err) {
+      updateAdbHelperSettingsUi(streamerHelperStatus, `✕ ${err.message}`, 'err');
+      toastCb(`Wake ADB failed: ${err.message}`);
+    }
+  }
+
   function findBoundChannel(netUpper, allChannels) {
     const entry = Object.entries(networkBindings || {}).find(
       ([k]) => canonicalNetworkName(k) === netUpper
@@ -1911,10 +2086,11 @@ window.MediaController = (function () {
       : 'Set Capture Ch';
     const apps = getGoogleTvApps();
     const isAtvMode = (googleTvMeta.mode || 'atv') === 'atv';
+    const helperActive = Boolean(streamerHelperStatus && streamerHelperStatus.reachable && streamerHelperStatus.hasWriteSecureSettings);
     const statusOk = isAtvMode ? Boolean(googleTvMeta.atvPaired) : Boolean(googleTvMeta.adbAvailable);
     const modeTag = isAtvMode
       ? (googleTvMeta.atvPaired ? 'TV Remote v2' : 'unpaired')
-      : (googleTvMeta.adbAvailable ? 'ADB' : 'no adb');
+      : (googleTvMeta.adbAvailable ? (helperActive ? 'ADB · Helper ✓' : 'ADB') : 'no adb');
 
     // Render direct game feed bar (MLB.TV feeds, ESPN Watch direct game stream, or universal pregame Auto-Tune)
     const activeGame = currentGameContext;
@@ -1982,13 +2158,20 @@ window.MediaController = (function () {
       `
       : '';
 
-    // In ADB mode, automatically scan installed apps once on first render so missing apps highlight immediately
+    // In ADB mode, automatically scan installed apps and check Helper App status once on first render
     if (!isAtvMode && streamerAppsStatus === null && !streamerAppsChecking) {
       setTimeout(() => {
         if (streamerAppsStatus === null && !streamerAppsChecking) {
           checkStreamerAppsStatus(false);
         }
       }, 150);
+    }
+    if (!isAtvMode && streamerHelperStatus === null && !streamerHelperChecking) {
+      setTimeout(() => {
+        if (streamerHelperStatus === null && !streamerHelperChecking) {
+          checkAdbHelperStatus(false, { checkAdb: false });
+        }
+      }, 250);
     }
 
     const appsWithStatus = apps.map(a => {
@@ -1998,6 +2181,12 @@ window.MediaController = (function () {
     const missingApps = appsWithStatus.filter(a => a.status && !a.status.installed);
     const missingNoteHtml = missingApps.length
       ? `<div class="remote-missing-note">Missing on Streamer: <strong>${missingApps.map(a => escapeHtml(a.name)).join(', ')}</strong> — click any amber <strong>+ Install</strong> pill (or click any missing app) to open its Google Play Store page on your Streamer, then press <strong>OK</strong> once.</div>`
+      : '';
+
+    const helperBtnHtml = !isAtvMode
+      ? (helperActive
+        ? `<button class="ch-btn helper-active-btn" id="remoteHelperStatusBtn" title="FieldCast ADB Helper v${escapeHtml(streamerHelperStatus.version || '1.9.0')} is running on :8765 and keeping Wireless Debugging active across reboots">✓ ADB Helper</button>`
+        : `<button class="ch-btn helper-install-btn" id="remoteInstallHelperBtn" ${streamerHelperInstalling ? 'disabled' : ''} title="1-click install FieldCast ADB Keep-Alive Helper on your Google TV Streamer so Wireless Debugging stays ON after every reboot">${streamerHelperInstalling ? 'Installing…' : '⚡ Install ADB Helper'}</button>`)
       : '';
 
     els.streamerRemotePane.innerHTML = `
@@ -2020,7 +2209,10 @@ window.MediaController = (function () {
       <div class="remote-apps-bar">
         <div class="remote-apps-head">
           <span class="remote-apps-head-label">Apps on Streamer</span>
-          <button class="ch-btn" id="remoteCheckAppsBtn" title="Scan Streamer for installed vs missing sports streaming apps (via ADB)">${streamerAppsChecking ? 'Scanning…' : 'Check / Install Apps'}</button>
+          <div class="remote-apps-actions">
+            ${helperBtnHtml}
+            <button class="ch-btn" id="remoteCheckAppsBtn" title="Scan Streamer for installed vs missing sports streaming apps (via ADB)">${streamerAppsChecking ? 'Scanning…' : 'Check / Install Apps'}</button>
+          </div>
         </div>
         ${missingNoteHtml}
         <div class="remote-apps-row">
@@ -2078,6 +2270,8 @@ window.MediaController = (function () {
     `;
 
     document.getElementById('remoteWatchCaptureBtn')?.addEventListener('click', () => tuneCaptureChannel());
+    document.getElementById('remoteInstallHelperBtn')?.addEventListener('click', () => installAdbHelper({ fromSettings: false }));
+    document.getElementById('remoteHelperStatusBtn')?.addEventListener('click', () => checkAdbHelperStatus(true, { fromSettings: false, checkAdb: false }));
     document.getElementById('remoteCheckAppsBtn')?.addEventListener('click', () => checkStreamerAppsStatus(true));
     document.getElementById('remoteOverlayInlineBtn')?.addEventListener('click', () => setPlayerRemoteOverlay(!remoteOverlayOpen));
     document.getElementById('remoteSettingsBtn')?.addEventListener('click', () => openSettingsModal({ focusGoogleTv: true }));
@@ -2495,7 +2689,7 @@ window.MediaController = (function () {
     const focusGoogleTv = Boolean(opts && typeof opts === 'object' && opts.focusGoogleTv);
     els.settingsModal.classList.remove('hidden');
     els.saveFeedback.textContent = '';
-    ['statusJellyfin', 'statusPlex', 'statusHdhr', 'statusM3u', 'statusGoogleTv', 'pairGoogleTvStatus', 'atvPairStatus'].forEach(id => {
+    ['statusJellyfin', 'statusPlex', 'statusHdhr', 'statusM3u', 'statusGoogleTv', 'pairGoogleTvStatus', 'atvPairStatus', 'adbHelperStatus'].forEach(id => {
       const el = document.getElementById(id);
       if (el) { el.textContent = ''; el.className = 'conn-status'; }
     });
@@ -2517,6 +2711,9 @@ window.MediaController = (function () {
       if (cfg.googleTv?.atvPaired && els.atvPairStatus) {
         els.atvPairStatus.className = 'conn-status ok';
         els.atvPairStatus.textContent = '✓ Already paired permanently via Android TV Remote v2 (port 6466). Click Test Remote to verify.';
+      }
+      if ((cfg.googleTv?.mode || 'atv') === 'adb' && cfg.googleTv?.host) {
+        checkAdbHelperStatus(false, { fromSettings: true, checkAdb: false });
       }
       renderCaptureChannelSelect(cfg.googleTv?.captureChannel || googleTvMeta.captureChannel || null);
       renderDeepLinksForm(cfg.googleTv?.deepLinks || googleTvMeta.deepLinks || {});

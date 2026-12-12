@@ -1436,6 +1436,67 @@ html, body {
   color: var(--text-secondary);
 }
 
+.remote-apps-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.ch-btn.helper-install-btn {
+  border-color: rgba(34, 197, 94, 0.55);
+  background: rgba(34, 197, 94, 0.14);
+  color: #4ade80;
+  font-weight: 600;
+}
+
+.ch-btn.helper-install-btn:hover {
+  background: rgba(34, 197, 94, 0.24);
+  border-color: rgba(74, 222, 128, 0.8);
+}
+
+.ch-btn.helper-active-btn {
+  border-color: rgba(34, 197, 94, 0.45);
+  background: rgba(34, 197, 94, 0.1);
+  color: #4ade80;
+}
+
+.adb-helper-card {
+  border-color: rgba(56, 189, 248, 0.35);
+  background: rgba(14, 24, 38, 0.72);
+}
+
+.adb-helper-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.adb-helper-pill {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(148, 163, 184, 0.12);
+  color: var(--text-secondary);
+}
+
+.adb-helper-pill.ok {
+  border-color: rgba(34, 197, 94, 0.55);
+  background: rgba(34, 197, 94, 0.16);
+  color: #4ade80;
+}
+
+.adb-helper-pill.warn {
+  border-color: rgba(251, 191, 36, 0.55);
+  background: rgba(251, 191, 36, 0.16);
+  color: #fbbf24;
+}
+
 .remote-host-meta {
   display: flex;
   align-items: center;
