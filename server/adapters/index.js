@@ -1,7 +1,9 @@
 const nfl = require('./nfl');
 const ncaaf = require('./ncaaf');
 const mlb = require('./mlb');
+const nhl = require('./nhl');
 const { createBasketballAdapter } = require('./basketball');
+const { createSoccerAdapter } = require('./soccer');
 
 const ncaam = createBasketballAdapter({
   id: 'ncaam',
@@ -30,6 +32,20 @@ const nba = createBasketballAdapter({
   periodsPerGame: 4
 });
 
+const mls = createSoccerAdapter({
+  id: 'mls',
+  leaguePath: 'usa.1',
+  name: 'MLS',
+  displayName: 'Major League Soccer'
+});
+
+const epl = createSoccerAdapter({
+  id: 'epl',
+  leaguePath: 'eng.1',
+  name: 'EPL',
+  displayName: 'Premier League'
+});
+
 const adapters = {
   nfl,
   ncaaf,
@@ -38,7 +54,11 @@ const adapters = {
   ncaam,
   ncaab: ncaam,
   ncaaw,
-  nba
+  nba,
+  nhl,
+  mls,
+  epl,
+  premierleague: epl
 };
 
 const registryMeta = [
@@ -48,7 +68,9 @@ const registryMeta = [
   { id: 'ncaam', name: 'NCAAM', displayName: "NCAA Men's Basketball", sportType: 'basketball', isCollege: true, supported: true },
   { id: 'ncaaw', name: 'NCAAW', displayName: "NCAA Women's Basketball", sportType: 'basketball', isCollege: true, supported: true },
   { id: 'nba', name: 'NBA', displayName: 'NBA Basketball', sportType: 'basketball', supported: true },
-  { id: 'nhl', name: 'NHL', displayName: 'NHL Hockey', sportType: 'hockey', supported: false, comingSoon: true }
+  { id: 'nhl', name: 'NHL', displayName: 'NHL Hockey', sportType: 'hockey', supported: true },
+  { id: 'mls', name: 'MLS', displayName: 'Major League Soccer', sportType: 'soccer', supported: true },
+  { id: 'epl', name: 'EPL', displayName: 'Premier League', sportType: 'soccer', supported: true }
 ];
 
 function getAdapter(sportId) {

@@ -13,7 +13,10 @@
     mlb: 'MLB',
     ncaam: 'NCAAM',
     ncaaw: 'NCAAW',
-    nba: 'NBA'
+    nba: 'NBA',
+    nhl: 'NHL',
+    mls: 'MLS',
+    epl: 'EPL'
   };
 
   const LAYOUT_LABELS = {
@@ -123,6 +126,8 @@
 
   function isBaseball(sport) { return sport === 'mlb'; }
   function isBasketball(sport) { return sport === 'ncaam' || sport === 'ncaaw' || sport === 'nba'; }
+  function isHockey(sport) { return sport === 'nhl'; }
+  function isSoccer(sport) { return sport === 'mls' || sport === 'epl'; }
 
   function teamAbbr(team, fallback = '---') {
     if (!team) return fallback;
@@ -477,7 +482,11 @@
     const heroCanvas = $('tvHeroCanvas');
     const drives = summary.drives || [];
     const activeDrive = drives.length ? drives[drives.length - 1] : null;
-    if (isBaseball(state.sport) && window.DiamondRenderer) {
+    if (isHockey(state.sport) && window.RinkRenderer) {
+      window.RinkRenderer.renderHeroRink(heroCanvas, g, activeDrive, null);
+    } else if (isSoccer(state.sport) && window.PitchRenderer) {
+      window.PitchRenderer.renderHeroPitch(heroCanvas, g, activeDrive, null);
+    } else if (isBaseball(state.sport) && window.DiamondRenderer) {
       window.DiamondRenderer.renderHeroDiamond(heroCanvas, g, activeDrive, null);
     } else if (isBasketball(state.sport) && window.CourtRenderer) {
       window.CourtRenderer.renderHeroCourt(heroCanvas, g, activeDrive, null);
@@ -499,14 +508,20 @@
     }
     const bball = isBasketball(state.sport);
     const baseball = isBaseball(state.sport);
+    const hockey = isHockey(state.sport);
+    const soccer = isSoccer(state.sport);
     grid.innerHTML = state.games.slice(0, 12).map((g, idx) => {
-      const mini = baseball && window.DiamondRenderer
-        ? window.DiamondRenderer.renderMiniDiamondHtml(g)
-        : bball && window.CourtRenderer
-          ? window.CourtRenderer.renderMiniCourtHtml(g)
-          : window.FieldRenderer
-            ? window.FieldRenderer.renderMiniFieldHtml(g)
-            : '';
+      const mini = hockey && window.RinkRenderer
+        ? window.RinkRenderer.renderMiniRinkHtml(g)
+        : soccer && window.PitchRenderer
+          ? window.PitchRenderer.renderMiniPitchHtml(g)
+          : baseball && window.DiamondRenderer
+            ? window.DiamondRenderer.renderMiniDiamondHtml(g)
+            : bball && window.CourtRenderer
+              ? window.CourtRenderer.renderMiniCourtHtml(g)
+              : window.FieldRenderer
+                ? window.FieldRenderer.renderMiniFieldHtml(g)
+                : '';
       const favStar = isFavoriteGame(g) ? '★ ' : '';
       return `
         <div class="tv-wall-card ${idx === state.focusedWallIdx ? 'tv-focused' : ''}" data-game-id="${g.id}" data-wall-idx="${idx}" tabindex="0">

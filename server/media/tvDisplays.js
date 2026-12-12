@@ -12,7 +12,7 @@ const DATA_DIR = path.join(__dirname, '..', '..', 'data');
 const STORE_PATH = path.join(DATA_DIR, 'tv-displays.json');
 
 const VALID_LAYOUTS = new Set(['stage', 'wall', 'split', 'multiview']);
-const VALID_SPORTS = new Set(['nfl', 'ncaaf', 'mlb', 'ncaam', 'ncaaw', 'nba']);
+const VALID_SPORTS = new Set(['nfl', 'ncaaf', 'mlb', 'ncaam', 'ncaaw', 'nba', 'nhl', 'mls', 'epl']);
 
 // Map<displayId, { id, name, online, lastSeen, connectedAt, state, clients: Set<res> }>
 const displays = new Map();

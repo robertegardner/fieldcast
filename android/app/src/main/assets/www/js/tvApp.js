@@ -13,7 +13,10 @@
     mlb: 'MLB',
     ncaam: 'NCAAM',
     ncaaw: 'NCAAW',
-    nba: 'NBA'
+    nba: 'NBA',
+    nhl: 'NHL',
+    mls: 'MLS',
+    epl: 'EPL'
   };
 
   const LAYOUT_LABELS = {
@@ -123,13 +126,34 @@
 
   function isBaseball(sport) { return sport === 'mlb'; }
   function isBasketball(sport) { return sport === 'ncaam' || sport === 'ncaaw' || sport === 'nba'; }
+  function isHockey(sport) { return sport === 'nhl'; }
+  function isSoccer(sport) { return sport === 'mls' || sport === 'epl'; }
+
+  function teamAbbr(team, fallback = '---') {
+    if (!team) return fallback;
+    return team.abbreviation || team.abbr || team.shortDisplayName || team.name || fallback;
+  }
+
+  function gameState(g) {
+    return g?.status?.state || g?.state || 'pre';
+  }
+
+  function gameStatusShort(g) {
+    return g?.status?.shortDetail || g?.status?.detail || g?.statusShort || g?.statusDetail || '';
+  }
+
+  function gameStatusDetail(g) {
+    return g?.status?.detail || g?.status?.shortDetail || g?.statusDetail || g?.statusShort || '';
+  }
 
   function isFavoriteGame(game) {
     const favs = state.favorites?.[state.sport] || [];
     if (!favs.length || !game) return false;
-    const set = new Set(favs.map(x => String(x).toUpperCase()));
-    return set.has(String(game.away?.abbr || '').toUpperCase()) ||
-      set.has(String(game.home?.abbr || '').toUpperCase());
+    const set = new Set(favs.map(x => String(x?.abbreviation || x?.id || x).toUpperCase()));
+    return set.has(String(teamAbbr(game.away, '')).toUpperCase()) ||
+      set.has(String(teamAbbr(game.home, '')).toUpperCase()) ||
+      set.has(String(game.away?.id || '').toUpperCase()) ||
+      set.has(String(game.home?.id || '').toUpperCase());
   }
 
   function sortGames(games) {
@@ -138,13 +162,13 @@
       const fb = isFavoriteGame(b) ? 0 : 1;
       if (fa !== fb) return fa - fb;
       const rank = s => (s === 'in' ? 0 : s === 'pre' ? 1 : 2);
-      return rank(a.state) - rank(b.state);
+      return rank(gameState(a)) - rank(gameState(b));
     });
   }
 
   function formatGameShortLabel(g) {
     if (!g) return '';
-    return `${g.away?.abbr || 'AWY'} ${g.away?.score ?? 0} - ${g.home?.score ?? 0} ${g.home?.abbr || 'HOM'}`;
+    return `${teamAbbr(g.away, 'AWY')} ${g.away?.score ?? 0} - ${g.home?.score ?? 0} ${teamAbbr(g.home, 'HOM')}`;
   }
 
   // ========================
@@ -433,8 +457,8 @@
     $('tvSbHomeStripe').style.background = home.color || '#f5c518';
     $('tvSbAwayLogo').src = away.logo || '';
     $('tvSbHomeLogo').src = home.logo || '';
-    $('tvSbAwayAbbr').textContent = away.abbr || '---';
-    $('tvSbHomeAbbr').textContent = home.abbr || '---';
+    $('tvSbAwayAbbr').textContent = teamAbbr(away);
+    $('tvSbHomeAbbr').textContent = teamAbbr(home);
     $('tvSbAwayScore').textContent = away.score ?? 0;
     $('tvSbHomeScore').textContent = home.score ?? 0;
     $('tvSbAwayRec').textContent = away.record || '';
@@ -451,14 +475,18 @@
     $('tvSbAwayPoss').classList.toggle('hidden', !possTeamId || String(possTeamId) !== String(away.id));
     $('tvSbHomePoss').classList.toggle('hidden', !possTeamId || String(possTeamId) !== String(home.id));
 
-    $('tvSbClock').textContent = g.statusDetail || g.statusShort || (g.state === 'in' ? 'LIVE' : 'UPCOMING');
+    $('tvSbClock').textContent = gameStatusDetail(g) || (gameState(g) === 'in' ? 'LIVE' : 'UPCOMING');
     $('tvSbSituation').textContent = g.situation?.downDistanceText || g.situation?.shortDownDistanceText || g.headline || g.venue || '';
     $('tvSbNet').textContent = (g.broadcasts && g.broadcasts.length) ? `TV: ${g.broadcasts.join(', ')}` : '';
 
     const heroCanvas = $('tvHeroCanvas');
     const drives = summary.drives || [];
     const activeDrive = drives.length ? drives[drives.length - 1] : null;
-    if (isBaseball(state.sport) && window.DiamondRenderer) {
+    if (isHockey(state.sport) && window.RinkRenderer) {
+      window.RinkRenderer.renderHeroRink(heroCanvas, g, activeDrive, null);
+    } else if (isSoccer(state.sport) && window.PitchRenderer) {
+      window.PitchRenderer.renderHeroPitch(heroCanvas, g, activeDrive, null);
+    } else if (isBaseball(state.sport) && window.DiamondRenderer) {
       window.DiamondRenderer.renderHeroDiamond(heroCanvas, g, activeDrive, null);
     } else if (isBasketball(state.sport) && window.CourtRenderer) {
       window.CourtRenderer.renderHeroCourt(heroCanvas, g, activeDrive, null);
@@ -468,7 +496,7 @@
 
     const lastPlay = g.lastPlay?.text || summary.lastPlay?.text ||
       (activeDrive?.plays?.length ? activeDrive.plays[activeDrive.plays.length - 1].text : '') ||
-      (g.state === 'pre' ? `${away.name || away.abbr} at ${home.name || home.abbr} — ${g.statusDetail || 'Upcoming'}` : 'Live broadcast active');
+      (gameState(g) === 'pre' ? `${away.displayName || teamAbbr(away)} at ${home.displayName || teamAbbr(home)} — ${gameStatusDetail(g) || 'Upcoming'}` : 'Live broadcast active');
     $('tvPlayText').textContent = lastPlay;
   }
 
@@ -480,20 +508,26 @@
     }
     const bball = isBasketball(state.sport);
     const baseball = isBaseball(state.sport);
+    const hockey = isHockey(state.sport);
+    const soccer = isSoccer(state.sport);
     grid.innerHTML = state.games.slice(0, 12).map((g, idx) => {
-      const mini = baseball && window.DiamondRenderer
-        ? window.DiamondRenderer.renderMiniDiamondHtml(g)
-        : bball && window.CourtRenderer
-          ? window.CourtRenderer.renderMiniCourtHtml(g)
-          : window.FieldRenderer
-            ? window.FieldRenderer.renderMiniFieldHtml(g)
-            : '';
+      const mini = hockey && window.RinkRenderer
+        ? window.RinkRenderer.renderMiniRinkHtml(g)
+        : soccer && window.PitchRenderer
+          ? window.PitchRenderer.renderMiniPitchHtml(g)
+          : baseball && window.DiamondRenderer
+            ? window.DiamondRenderer.renderMiniDiamondHtml(g)
+            : bball && window.CourtRenderer
+              ? window.CourtRenderer.renderMiniCourtHtml(g)
+              : window.FieldRenderer
+                ? window.FieldRenderer.renderMiniFieldHtml(g)
+                : '';
       const favStar = isFavoriteGame(g) ? '★ ' : '';
       return `
         <div class="tv-wall-card ${idx === state.focusedWallIdx ? 'tv-focused' : ''}" data-game-id="${g.id}" data-wall-idx="${idx}" tabindex="0">
           <div class="tv-wall-card-head">
-            <span>${favStar}${g.away?.abbr || 'AWY'} ${g.away?.score ?? 0} – ${g.home?.score ?? 0} ${g.home?.abbr || 'HOM'}</span>
-            <span class="tv-wall-card-status">${g.statusShort || g.statusDetail || ''}</span>
+            <span>${favStar}${teamAbbr(g.away)} ${g.away?.score ?? 0} – ${g.home?.score ?? 0} ${teamAbbr(g.home)}</span>
+            <span class="tv-wall-card-status">${gameStatusShort(g)}</span>
           </div>
           <div class="tv-wall-mini">${mini}</div>
         </div>
@@ -518,8 +552,8 @@
       const fav = isFavoriteGame(g) ? '★ ' : '';
       return `
         <div class="tv-ticker-chip ${active ? 'active' : ''}" data-game-id="${g.id}">
-          <span>${fav}${g.away?.abbr || ''} ${g.away?.score ?? 0} - ${g.home?.score ?? 0} ${g.home?.abbr || ''}</span>
-          <span class="tv-tc-status">${g.statusShort || ''}</span>
+          <span>${fav}${teamAbbr(g.away)} ${g.away?.score ?? 0} - ${g.home?.score ?? 0} ${teamAbbr(g.home)}</span>
+          <span class="tv-tc-status">${gameStatusShort(g)}</span>
         </div>
       `;
     }).join('');
@@ -556,7 +590,7 @@
       const pool = state.autoCycle.favoritesOnly
         ? state.games.filter(g => isFavoriteGame(g))
         : state.games;
-      const livePool = pool.filter(g => g.state === 'in');
+      const livePool = pool.filter(g => gameState(g) === 'in');
       const list = livePool.length ? livePool : pool;
       if (list.length < 2) return;
       const idx = list.findIndex(g => String(g.id) === String(state.gameId));
@@ -801,8 +835,8 @@
       const fav = isFavoriteGame(g) ? '★ ' : '';
       return `
         <button class="tv-btn tv-game-btn ${active ? 'active' : ''}" data-action="pickGame" data-game-id="${g.id}">
-          <span class="tv-game-btn-top">${fav}${g.away?.abbr || 'AWY'} ${g.away?.score ?? 0} – ${g.home?.score ?? 0} ${g.home?.abbr || 'HOM'}</span>
-          <span class="tv-game-btn-sub">${g.statusShort || g.statusDetail || ''}</span>
+          <span class="tv-game-btn-top">${fav}${teamAbbr(g.away)} ${g.away?.score ?? 0} – ${g.home?.score ?? 0} ${teamAbbr(g.home)}</span>
+          <span class="tv-game-btn-sub">${gameStatusShort(g)}</span>
         </button>
       `;
     }).join('');

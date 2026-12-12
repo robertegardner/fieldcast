@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/styles.css?v=1.11.0" />
+  <link rel="stylesheet" href="/css/styles.css?v=1.12.0" />
 </head>
 <body class="layout-gamecast">
   <!-- TOP CONTROL HEADER -->
@@ -25,7 +25,7 @@
         <div class="brand-text">
           <div class="brand-title-row">
             <h1 class="brand-title">FIELDCAST</h1>
-            <span class="version-pill" id="appVersionBadge" title="FieldCast version">v1.11.0</span>
+            <span class="version-pill" id="appVersionBadge" title="FieldCast version">v1.12.0</span>
           </div>
           <span class="brand-sub" id="weekLabel">NFL LIVE</span>
         </div>
@@ -38,6 +38,9 @@
         <button class="sport-btn" data-sport="ncaam" id="sportNcaamBtn" title="NCAA Men's Basketball (All D1)">NCAAM</button>
         <button class="sport-btn" data-sport="ncaaw" id="sportNcaawBtn" title="NCAA Women's Basketball (All D1)">NCAAW</button>
         <button class="sport-btn" data-sport="nba" id="sportNbaBtn" title="NBA Basketball">NBA</button>
+        <button class="sport-btn" data-sport="nhl" id="sportNhlBtn" title="NHL Hockey">NHL</button>
+        <button class="sport-btn" data-sport="mls" id="sportMlsBtn" title="Major League Soccer">MLS</button>
+        <button class="sport-btn" data-sport="epl" id="sportEplBtn" title="Premier League Soccer">EPL</button>
       </div>
     </div>
 
@@ -472,6 +475,9 @@
         <button class="fav-sport-tab" data-fav-sport="nfl">NFL</button>
         <button class="fav-sport-tab" data-fav-sport="mlb">MLB</button>
         <button class="fav-sport-tab" data-fav-sport="nba">NBA</button>
+        <button class="fav-sport-tab" data-fav-sport="nhl">NHL</button>
+        <button class="fav-sport-tab" data-fav-sport="mls">MLS</button>
+        <button class="fav-sport-tab" data-fav-sport="epl">Premier League</button>
       </div>
 
       <div class="fav-selected-strip" id="favSelectedStrip"></div>
@@ -791,6 +797,9 @@
               <button class="btn-ghost-sm" data-tv-sport="ncaam">NCAAM</button>
               <button class="btn-ghost-sm" data-tv-sport="ncaaw">NCAAW</button>
               <button class="btn-ghost-sm" data-tv-sport="nba">NBA</button>
+              <button class="btn-ghost-sm" data-tv-sport="nhl">NHL</button>
+              <button class="btn-ghost-sm" data-tv-sport="mls">MLS</button>
+              <button class="btn-ghost-sm" data-tv-sport="epl">EPL</button>
               <span class="tv-ctrl-sep"></span>
               <button class="btn-ghost-sm" id="tvRemoteLiveBtn">LIVE</button>
               <button class="btn-ghost-sm" id="tvRemoteSimBtn">SIM</button>
@@ -827,11 +836,13 @@
   <div class="toast hidden" id="toast"></div>
 
   <script src="/vendor/hls.min.js"></script>
-  <script src="/js/fieldRenderer.js?v=1.11.0"></script>
-  <script src="/js/courtRenderer.js?v=1.11.0"></script>
-  <script src="/js/diamondRenderer.js?v=1.11.0"></script>
-  <script src="/js/mediaController.js?v=1.11.0"></script>
-  <script src="/js/app.js?v=1.11.0"></script>
-  <script src="/js/tvRemoteController.js?v=1.11.0"></script>
+  <script src="/js/fieldRenderer.js?v=1.12.0"></script>
+  <script src="/js/courtRenderer.js?v=1.12.0"></script>
+  <script src="/js/diamondRenderer.js?v=1.12.0"></script>
+  <script src="/js/rinkRenderer.js?v=1.12.0"></script>
+  <script src="/js/pitchRenderer.js?v=1.12.0"></script>
+  <script src="/js/mediaController.js?v=1.12.0"></script>
+  <script src="/js/app.js?v=1.12.0"></script>
+  <script src="/js/tvRemoteController.js?v=1.12.0"></script>
 </body>
 </html>

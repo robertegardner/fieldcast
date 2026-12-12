@@ -51,7 +51,10 @@ function defaultConfig() {
       mlb: [],
       ncaam: [],
       ncaaw: [],
-      nba: []
+      nba: [],
+      nhl: [],
+      mls: [],
+      epl: []
     },
     preferences: {
       defaultSport: 'nfl'

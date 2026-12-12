@@ -9,18 +9,23 @@
  */
 
 (function () {
-  const WEB_UI_VERSION = '1.10.1';
+  const WEB_UI_VERSION = '1.12.0';
 
   const COLLEGE_SPORTS = new Set(['ncaaf', 'ncaam', 'ncaaw']);
   const BASKETBALL_SPORTS = new Set(['ncaam', 'ncaaw', 'nba']);
   const BASEBALL_SPORTS = new Set(['mlb']);
+  const HOCKEY_SPORTS = new Set(['nhl']);
+  const SOCCER_SPORTS = new Set(['mls', 'epl']);
   const SPORT_LABELS = {
     nfl: 'NFL',
     ncaaf: 'NCAA Football',
     mlb: 'MLB',
     ncaam: "NCAA Men's",
     ncaaw: "NCAA Women's",
-    nba: 'NBA'
+    nba: 'NBA',
+    nhl: 'NHL',
+    mls: 'MLS',
+    epl: 'Premier League'
   };
 
   async function initVersionMark() {
@@ -108,7 +113,7 @@
     rzOnlyFavs: false,
 
     // Favorite Teams (server-persisted in data/config.json + localStorage backup)
-    favorites: { nfl: [], ncaaf: [], mlb: [], ncaam: [], ncaaw: [], nba: [] },
+    favorites: { nfl: [], ncaaf: [], mlb: [], ncaam: [], ncaaw: [], nba: [], nhl: [], mls: [], epl: [] },
     favModalSport: 'ncaam',
     favSearchQuery: '',
     favConfFilter: 'all',
@@ -153,12 +158,20 @@
     return BASEBALL_SPORTS.has(sport);
   }
 
+  function isHockey(sport = state.sport) {
+    return HOCKEY_SPORTS.has(sport);
+  }
+
+  function isSoccer(sport = state.sport) {
+    return SOCCER_SPORTS.has(sport);
+  }
+
   function isCollege(sport = state.sport) {
     return COLLEGE_SPORTS.has(sport);
   }
 
   function getDateParam() {
-    if ((!isCollege() && !isBasketball() && !isBaseball()) || state.dateOffsetDays === 0) return null;
+    if ((!isCollege() && !isBasketball() && !isBaseball() && !isHockey() && !isSoccer()) || state.dateOffsetDays === 0) return null;
     const d = new Date();
     d.setDate(d.getDate() + state.dateOffsetDays);
     const y = d.getFullYear();
@@ -235,7 +248,7 @@
       if (!res.ok) return;
       const data = await res.json();
       if (!data || !data.favorites) return;
-      const merged = { nfl: [], ncaaf: [], mlb: [], ncaam: [], ncaaw: [], nba: [], ...data.favorites };
+      const merged = { nfl: [], ncaaf: [], mlb: [], ncaam: [], ncaaw: [], nba: [], nhl: [], mls: [], epl: [], ...data.favorites };
       if (JSON.stringify(merged) !== JSON.stringify(state.favorites)) {
         state.favorites = merged;
         try {
@@ -433,8 +446,8 @@
     document.getElementById('finderRankedPill').classList.toggle('hidden', !college);
     document.getElementById('confFilterSelect').classList.toggle('hidden', !hasDivisions);
     document.getElementById('finderConfSelect').classList.toggle('hidden', !hasDivisions);
-    document.getElementById('dateStepper').classList.toggle('hidden', !college && !isBasketball() && !isBaseball());
-    document.getElementById('finderDateStepper').classList.toggle('hidden', !college && !isBasketball() && !isBaseball());
+    document.getElementById('dateStepper').classList.toggle('hidden', !college && !isBasketball() && !isBaseball() && !isHockey() && !isSoccer());
+    document.getElementById('finderDateStepper').classList.toggle('hidden', !college && !isBasketball() && !isBaseball() && !isHockey() && !isSoccer());
 
     const dateLbl = getDateDisplayLabel();
     document.getElementById('dateTodayBtn').textContent = dateLbl;
@@ -621,7 +634,7 @@
     document.querySelectorAll('.sport-btn[data-sport]').forEach(btn => {
       btn.classList.toggle('active', btn.dataset.sport === state.sport);
     });
-    const nonFootball = isBasketball() || isBaseball();
+    const nonFootball = isBasketball() || isBaseball() || isHockey() || isSoccer();
     document.getElementById('wallModeLabel').textContent = nonFootball ? 'Multi-Game Wall' : 'RedZone Wall';
     document.getElementById('wallHeading').textContent = nonFootball
       ? `${SPORT_LABELS[state.sport]} Multi-Game Wall`
@@ -668,7 +681,7 @@
     }
 
     const capped = games.slice(0, 45);
-    const showPossDot = !isBasketball() && !isBaseball();
+    const showPossDot = !isBasketball() && !isBaseball() && !isHockey() && !isSoccer();
 
     wrap.innerHTML = capped.map(g => {
       const isSelected = g.id === state.selectedGameId;
@@ -1019,10 +1032,16 @@
     const selectedEntry = allDrives.find(d => d.key === state.selectedDriveId) || allDrives[0] || null;
     const activeDrive = selectedEntry?.drive || null;
 
-    // Render Hero Field / Basketball Court / Baseball Diamond
+    // Render Hero Field / Basketball Court / Baseball Diamond / Hockey Rink / Soccer Pitch
     const heroContainer = document.getElementById('heroFieldContainer');
+    const hockey = g.sportType === 'hockey' || isHockey();
+    const soccer = g.sportType === 'soccer' || isSoccer();
     heroContainer.classList.toggle('is-basketball', bball);
-    if (baseball) {
+    if (hockey && window.RinkRenderer) {
+      window.RinkRenderer.renderHeroRink(heroContainer, g, activeDrive, state.highlightedPlayId);
+    } else if (soccer && window.PitchRenderer) {
+      window.PitchRenderer.renderHeroPitch(heroContainer, g, activeDrive, state.highlightedPlayId);
+    } else if (baseball) {
       window.DiamondRenderer.renderHeroDiamond(heroContainer, g, activeDrive, state.highlightedPlayId);
     } else if (bball) {
       window.CourtRenderer.renderHeroCourt(heroContainer, g, activeDrive, state.highlightedPlayId);
@@ -1332,7 +1351,7 @@
           </div>
 
           <div class="rz-minifield ${bball ? 'is-basketball' : ''}">
-            ${baseball ? window.DiamondRenderer.renderMiniDiamondHtml(g) : bball ? window.CourtRenderer.renderMiniCourtHtml(g) : window.FieldRenderer.renderMiniFieldHtml(g)}
+            ${isHockey() && window.RinkRenderer ? window.RinkRenderer.renderMiniRinkHtml(g) : isSoccer() && window.PitchRenderer ? window.PitchRenderer.renderMiniPitchHtml(g) : baseball ? window.DiamondRenderer.renderMiniDiamondHtml(g) : bball ? window.CourtRenderer.renderMiniCourtHtml(g) : window.FieldRenderer.renderMiniFieldHtml(g)}
           </div>
 
           <div class="rz-card-foot">
@@ -1853,7 +1872,9 @@
   window.FieldCastApp = {
     getActiveContext() {
       const g = state.summary?.game || state.scoreboard?.games?.find(x => String(x.id) === String(state.selectedGameId));
-      const gameLabel = g ? `${g.away?.abbr || 'AWY'} ${g.away?.score ?? 0} - ${g.home?.score ?? 0} ${g.home?.abbr || 'HOM'}` : '';
+      const awayAbbr = g?.away?.abbreviation || g?.away?.abbr || 'AWY';
+      const homeAbbr = g?.home?.abbreviation || g?.home?.abbr || 'HOM';
+      const gameLabel = g ? `${awayAbbr} ${g.away?.score ?? 0} - ${g.home?.score ?? 0} ${homeAbbr}` : '';
       return {
         sport: state.sport,
         gameId: state.selectedGameId,

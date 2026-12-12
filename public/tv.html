@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/tv.css?v=1.11.1" />
+  <link rel="stylesheet" href="/css/tv.css?v=1.12.0" />
 </head>
 <body class="tv-layout-stage">
   <!-- TOP HUD BAR (auto-fades during viewing, stays visible when drawer is open) -->
@@ -16,7 +16,7 @@
       <div class="tv-brand">
         <span class="tv-brand-title">FIELDCAST</span>
         <span class="tv-brand-pill">TV</span>
-        <span class="tv-version-pill">v1.11.0</span>
+        <span class="tv-version-pill">v1.12.0</span>
       </div>
       <span class="tv-display-badge" id="tvDisplayNameBadge">FieldCast TV</span>
       <span class="tv-conn-dot" id="tvConnDot" title="Server connection"></span>
@@ -213,6 +213,9 @@
             <button class="tv-btn" data-action="sport" data-sport="ncaam">NCAAM</button>
             <button class="tv-btn" data-action="sport" data-sport="ncaaw">NCAAW</button>
             <button class="tv-btn" data-action="sport" data-sport="nba">NBA</button>
+            <button class="tv-btn" data-action="sport" data-sport="nhl">NHL</button>
+            <button class="tv-btn" data-action="sport" data-sport="mls">MLS</button>
+            <button class="tv-btn" data-action="sport" data-sport="epl">EPL</button>
           </div>
         </div>
 
@@ -258,9 +261,11 @@
   <div class="tv-toast hidden" id="tvToast"></div>
 
   <script src="/vendor/hls.min.js"></script>
-  <script src="/js/fieldRenderer.js?v=1.11.0"></script>
-  <script src="/js/courtRenderer.js?v=1.11.0"></script>
-  <script src="/js/diamondRenderer.js?v=1.11.0"></script>
-  <script src="/js/tvApp.js?v=1.11.1"></script>
+  <script src="/js/fieldRenderer.js?v=1.12.0"></script>
+  <script src="/js/courtRenderer.js?v=1.12.0"></script>
+  <script src="/js/diamondRenderer.js?v=1.12.0"></script>
+  <script src="/js/rinkRenderer.js?v=1.12.0"></script>
+  <script src="/js/pitchRenderer.js?v=1.12.0"></script>
+  <script src="/js/tvApp.js?v=1.12.0"></script>
 </body>
 </html>
