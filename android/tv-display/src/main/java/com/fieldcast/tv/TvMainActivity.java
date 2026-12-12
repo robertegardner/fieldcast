@@ -3,6 +3,7 @@ package com.fieldcast.tv;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.net.Uri;
@@ -60,12 +61,44 @@ public class TvMainActivity extends Activity {
         setContentView(root);
         enterImmersiveMode();
 
+        applyIntentConfig(getIntent());
+
         String savedUrl = getPrefs().getString(KEY_SERVER_URL, "").trim();
         if (savedUrl.isEmpty()) {
             showSetupDialog(true);
         } else {
             loadFieldCastTv(savedUrl);
         }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (applyIntentConfig(intent)) {
+            String savedUrl = getPrefs().getString(KEY_SERVER_URL, "").trim();
+            if (!savedUrl.isEmpty()) {
+                loadFieldCastTv(savedUrl);
+            }
+        }
+    }
+
+    private boolean applyIntentConfig(Intent intent) {
+        if (intent == null) return false;
+        String extraUrl = intent.getStringExtra("server_url");
+        String extraName = intent.getStringExtra("display_name");
+        SharedPreferences.Editor ed = getPrefs().edit();
+        boolean changed = false;
+        if (extraUrl != null && !extraUrl.trim().isEmpty()) {
+            ed.putString(KEY_SERVER_URL, normalizeBaseUrl(extraUrl));
+            changed = true;
+        }
+        if (extraName != null && !extraName.trim().isEmpty()) {
+            ed.putString(KEY_DISPLAY_NAME, extraName.trim());
+            changed = true;
+        }
+        if (changed) ed.apply();
+        return changed;
     }
 
     private SharedPreferences getPrefs() {
@@ -134,15 +167,30 @@ public class TvMainActivity extends Activity {
     private void showConnectionErrorHtml(String serverUrl, String reason) {
         String safeUrl = serverUrl == null ? "" : serverUrl.replace("<", "&lt;");
         String safeReason = reason == null ? "" : reason.replace("<", "&lt;");
-        String html = "<!doctype html><html><body style='background:#070b14;color:#f8fafc;font-family:sans-serif;"
-                + "display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;padding:32px;'>"
-                + "<h1 style='color:#38bdf8;font-size:36px;margin-bottom:12px;'>FieldCast TV — Cannot Reach Server</h1>"
-                + "<p style='font-size:20px;color:#cbd5e1;margin:6px 0;'>Server: <code>" + safeUrl + "</code></p>"
-                + "<p style='font-size:16px;color:#94a3b8;margin:6px 0 28px;'>" + safeReason + "</p>"
-                + "<div style='display:flex;gap:16px;'>"
-                + "<button onclick='location.reload()' style='padding:14px 28px;font-size:20px;font-weight:700;border-radius:12px;border:2px solid #38bdf8;background:#0284c7;color:#fff;'>Retry</button>"
-                + "<button onclick='FieldCastTv.openSetup()' style='padding:14px 28px;font-size:20px;font-weight:700;border-radius:12px;border:2px solid #94a3b8;background:#1e293b;color:#fff;'>Change Server URL</button>"
-                + "</div></body></html>";
+        String html = "<!doctype html><html><head><style>"
+                + "body{background:#070b14;color:#f8fafc;font-family:sans-serif;display:flex;flex-direction:column;"
+                + "align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;padding:32px;}"
+                + ".btn{padding:16px 32px;font-size:22px;font-weight:700;border-radius:12px;border:3px solid #475569;"
+                + "background:#1e293b;color:#fff;margin:0 10px;cursor:pointer;}"
+                + ".btn.focused{border-color:#38bdf8;background:#0284c7;box-shadow:0 0 0 4px rgba(56,189,248,0.45);transform:scale(1.05);}"
+                + "</style></head><body>"
+                + "<h1 style='color:#38bdf8;font-size:38px;margin-bottom:12px;'>FieldCast TV — Cannot Reach Server</h1>"
+                + "<p style='font-size:22px;color:#cbd5e1;margin:6px 0;'>Server: <code>" + safeUrl + "</code></p>"
+                + "<p style='font-size:17px;color:#94a3b8;margin:6px 0 32px;'>" + safeReason + "</p>"
+                + "<div>"
+                + "<button id='b0' class='btn focused' onclick='FieldCastTv.openSetup()'>Change Server URL</button>"
+                + "<button id='b1' class='btn' onclick='FieldCastTv.reload()'>Retry</button>"
+                + "</div>"
+                + "<p style='font-size:15px;color:#94a3b8;margin-top:24px;'>Use Left/Right &amp; OK — or press Back/Menu to edit URL</p>"
+                + "<script>"
+                + "var idx=0;var btns=[document.getElementById('b0'),document.getElementById('b1')];"
+                + "function upd(){btns.forEach(function(b,i){b.classList.toggle('focused',i===idx);});}"
+                + "window.FieldCastTvKey=function(k){"
+                + "if(k==='left'||k==='right'||k==='up'||k==='down'){idx=1-idx;upd();return true;}"
+                + "if(k==='enter'){btns[idx].click();return true;}"
+                + "if(k==='back'||k==='menu'){FieldCastTv.openSetup();return true;}"
+                + "return false;};"
+                + "</script></body></html>";
         webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
     }
 
@@ -287,7 +335,12 @@ public class TvMainActivity extends Activity {
         @JavascriptInterface
         public void reload() {
             runOnUiThread(() -> {
-                if (webView != null) webView.reload();
+                String savedUrl = getPrefs().getString(KEY_SERVER_URL, "").trim();
+                if (!savedUrl.isEmpty()) {
+                    loadFieldCastTv(savedUrl);
+                } else if (webView != null) {
+                    webView.reload();
+                }
             });
         }
     }
