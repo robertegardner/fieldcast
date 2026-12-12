@@ -1,6 +1,6 @@
 # FieldCast — Local Development & Agent Handoff
 
-> **Current Version:** `v1.12.0` (Chromebook APK `versionCode 22`, FieldCast TV APK `v1.11.0` / `versionCode 1`, ADB Helper APK `v1.9.0` / `versionCode 1`)  
+> **Current Version:** `v1.12.1` (Chromebook/Phone/Fold APK `versionCode 23`, FieldCast TV APK `v1.12.1` / `versionCode 2`, ADB Helper APK `v1.9.0` / `versionCode 1`)  
 > **Repository:** `https://github.com/robertegardner/fieldcast` (`main` branch)  
 > **How to resume in a local AI coding assistant:** Open this repository locally and tell the agent: *"Read `HANDOFF.md` and let's continue working on FieldCast."*
 
@@ -122,7 +122,23 @@ adb -s emulator-5554 install -r fieldcast.apk
 
 ## 5. Potential Next Steps / Backlog
 
-- **Verify ADB Helper App live on the user's Google TV Streamer** after deploying `v1.10.1` (`⚡ Install ADB Helper` → test Streamer reboot → verify `ADB · Helper ✓` reconnects automatically).
-- **NHL Hockey (`nhl`)**: Currently listed as `comingSoon: true` in `server/adapters/index.js` — could add an ESPN NHL adapter + SVG Hockey Rink renderer next.
+- **Google Play Console Internal Testing (Family Distribution — Identity Verification In Progress):**
+  1. **Wait for Play Console identity verification** to complete (`https://play.google.com/console`).
+  2. **Generate a persistent release upload keystore** (stored safely outside git, e.g. `~/fieldcast-upload-keystore.jks`, never committed) and wire `signingConfigs.release` in `android/app/build.gradle` and `android/tv-display/build.gradle` (note: Play Console rejects debug-signed builds).
+  3. **Verify unique Play Console `applicationId`s** if `com.fieldcast.tv` or `com.fieldcast.chromebook` is already taken globally on Play Store (e.g. `io.rg2.fieldcast.tv` / `io.rg2.fieldcast` if needed — changing `applicationId` only affects Play Store package identity).
+  4. **Build signed Android App Bundles (`.aab`):**
+     - `gradle -p android :tv-display:bundleRelease` (for Google TV Streamers)
+     - `gradle -p android :app:bundleRelease` (for Phones, Pixel Fold, Tablets & Chromebooks)
+  5. **In Google Play Console:**
+     - Create app(s) and enroll in **Play App Signing** (default).
+     - For FieldCast TV: enable **Android TV** form factor under **Test and release → Setup → Advanced settings → Form factors** (ensure 320×180 TV banner + TV screenshots if prompted).
+     - Go to **Test and release → Testing → Internal testing** → create a Family tester email list (up to 100 Gmail addresses).
+     - Upload the signed `.aab` bundle(s) and roll out to **Internal testing** (available within minutes, no public Play Store review required).
+     - Share the **opt-in link** with family members so they can install & auto-update straight from the Play Store on their Google TV Streamers and Android phones.
+  6. *(Optional)* Automate future uploads via `app-release` skill / Google Play Developer API service account.
+- **Paired Local ADB Test Devices:**
+  - **Basement TV Streamer:** `192.168.152.91` (default direct server `http://darthsideous.srvr:3001`, family SD-WAN default baked into TV APK: `http://192.168.6.111:3001`)
+  - **Pixel Fold:** `192.168.152.104`
+- **Verify ADB Helper App live on Google TV Streamer** (`⚡ Install ADB Helper` → test Streamer reboot → verify `ADB · Helper ✓` reconnects automatically).
 - **Additional Field / Broadcast Polish**: Animated play transition effects, team-themed scorebug accents, or custom Bowl/Playoff bracket view.
 - **Chromebook Standalone APK `ncaaf` demo mode**: Currently `EspnNflService.java` falls back to `NflDemoService` in standalone demo mode; could add a dedicated `NcaafDemoService` if standalone offline CFP demos are wanted.
