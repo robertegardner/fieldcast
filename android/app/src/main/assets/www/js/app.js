@@ -9,7 +9,7 @@
  */
 
 (function () {
-  const WEB_UI_VERSION = '1.10.0';
+  const WEB_UI_VERSION = '1.10.1';
 
   const COLLEGE_SPORTS = new Set(['ncaaf', 'ncaam', 'ncaaw']);
   const BASKETBALL_SPORTS = new Set(['ncaam', 'ncaaw', 'nba']);
