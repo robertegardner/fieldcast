@@ -1850,5 +1850,18 @@
     });
   }
 
+  window.FieldCastApp = {
+    getActiveContext() {
+      const g = state.summary?.game || state.scoreboard?.games?.find(x => String(x.id) === String(state.selectedGameId));
+      const gameLabel = g ? `${g.away?.abbr || 'AWY'} ${g.away?.score ?? 0} - ${g.home?.score ?? 0} ${g.home?.abbr || 'HOM'}` : '';
+      return {
+        sport: state.sport,
+        gameId: state.selectedGameId,
+        gameLabel,
+        mode: state.feedMode || 'live'
+      };
+    }
+  };
+
   document.addEventListener('DOMContentLoaded', boot);
 })();

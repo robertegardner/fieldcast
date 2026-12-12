@@ -1,6 +1,6 @@
 # FieldCast — Local Development & Agent Handoff
 
-> **Current Version:** `v1.10.1` (Chromebook APK `versionCode 20`, ADB Helper APK `v1.9.0` / `versionCode 1`)  
+> **Current Version:** `v1.11.0` (Chromebook APK `versionCode 21`, FieldCast TV APK `v1.11.0` / `versionCode 1`, ADB Helper APK `v1.9.0` / `versionCode 1`)  
 > **Repository:** `https://github.com/robertegardner/fieldcast` (`main` branch)  
 > **How to resume in a local AI coding assistant:** Open this repository locally and tell the agent: *"Read `HANDOFF.md` and let's continue working on FieldCast."*
 

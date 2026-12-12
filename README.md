@@ -90,7 +90,22 @@ FieldCast is reverse-proxy ready (`trust proxy` enabled, all stream/HLS/audio ro
 
 ## Chromebook Android App (APK)
 
-A signed, standalone ChromeOS-optimized Android APK is built at `dist/fieldcast-chromebook-v1.10.1.apk` (also downloadable from `https://fieldcast.<yourdomain>/downloads/fieldcast-chromebook.apk`).
+A signed, standalone ChromeOS-optimized Android APK is built at `dist/fieldcast-chromebook-v1.11.0.apk` (also downloadable from `https://fieldcast.<yourdomain>/downloads/fieldcast-chromebook.apk`).
+
+## FieldCast TV (Google TV / Android TV Leanback App)
+
+A dedicated 10-foot Google TV / Android TV app is built at `dist/fieldcast-tv-v1.11.0.apk` (also downloadable from `https://fieldcast.<yourdomain>/downloads/fieldcast-tv.apk`, or previewable in any browser at `/tv`).
+
+- **D-Pad Remote Navigation**: Press **OK** or **Menu** to open the 10-foot control drawer (Layout, Sport, Games, Simulcast Tuner Slots, Delay, Auto-Cycle, and Server/TV Name setup).
+- **4 TV Layouts**: **Broadcast Stage**, **Multi-Game Wall**, **Split Stage + Tuner Video**, and **Simulcast Multi-View (2-Up / 4-Up)** playing multiple Plex, Jellyfin, HDHomeRun, M3U, or Preset streams simultaneously with switchable audio focus.
+- **Multi-TV Remote Control**: Any FieldCast Web UI or Chromebook APK automatically discovers connected FieldCast TV displays via **📺 TVs** (and 1-click **📺 Send to TV**) to push games, switch layouts, adjust spoiler-free delay, and tune simulcast video slots remotely.
+
+### Sideloading FieldCast TV onto a Google TV Streamer
+
+```bash
+adb connect <streamer-ip>:<port>
+adb install -r dist/fieldcast-tv-v1.11.0.apk
+```
 
 It runs **100% standalone** on your Chromebook using an embedded local ESPN (NFL, MLB, NCAAM, NCAAW, NBA) + Jellyfin/Plex/HDHomeRun/M3U proxy server — or open **Tuners & Lab → Chromebook App Engine** to point it at your FieldCast NPM/LAN URL (recommended for shared favorites, Google TV Streamer Remote control, and FFmpeg HDHomeRun transcoding). If you already saved favorites while in Standalone mode, click **★ Push Standalone Favorites → Server** right after switching to your remote URL!
 

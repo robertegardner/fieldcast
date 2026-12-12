@@ -1,0 +1,10 @@
+[
+    {
+        "merged": "com.fieldcast.tv.tv-display-release-4:/drawable_tv_banner.xml.flat",
+        "source": "com.fieldcast.tv.tv-display-main-5:/drawable/tv_banner.xml"
+    },
+    {
+        "merged": "com.fieldcast.tv.tv-display-release-4:/drawable_ic_launcher.xml.flat",
+        "source": "com.fieldcast.tv.tv-display-main-5:/drawable/ic_launcher.xml"
+    }
+]

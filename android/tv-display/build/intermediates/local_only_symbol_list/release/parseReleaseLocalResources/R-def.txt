@@ -1,0 +1,6 @@
+R_DEF: Internal format may change without notice
+local
+drawable ic_launcher
+drawable tv_banner
+string app_name
+style Theme.FieldCastTv

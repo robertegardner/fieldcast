@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FieldCast TV — 10-Foot Live Sports &amp; Simulcast Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/tv.css?v=1.11.0" />
+</head>
+<body class="tv-layout-stage">
+  <!-- TOP HUD BAR (auto-fades during viewing, stays visible when drawer is open) -->
+  <header class="tv-hud" id="tvHud">
+    <div class="tv-hud-left">
+      <div class="tv-brand">
+        <span class="tv-brand-title">FIELDCAST</span>
+        <span class="tv-brand-pill">TV</span>
+        <span class="tv-version-pill">v1.11.0</span>
+      </div>
+      <span class="tv-display-badge" id="tvDisplayNameBadge">FieldCast TV</span>
+      <span class="tv-conn-dot" id="tvConnDot" title="Server connection"></span>
+    </div>
+
+    <div class="tv-hud-center">
+      <span class="tv-pill tv-pill-sport" id="tvSportBadge">NFL</span>
+      <span class="tv-pill tv-pill-layout" id="tvLayoutBadge">Broadcast Stage</span>
+      <span class="tv-pill tv-pill-mode" id="tvModeBadge">LIVE</span>
+      <span class="tv-pill tv-pill-delay hidden" id="tvDelayBadge">SYNC +0s</span>
+      <span class="tv-pill tv-pill-cycle hidden" id="tvCycleBadge">AUTO-CYCLE</span>
+    </div>
+
+    <div class="tv-hud-right">
+      <span class="tv-hint-chip" id="tvHintChip">Press <strong>OK</strong> / <strong>Menu</strong> for Remote Controls</span>
+    </div>
+  </header>
+
+  <!-- MAIN TV VIEWPORT -->
+  <main class="tv-viewport" id="tvViewport">
+    <!-- 1. BROADCAST STAGE & SPLIT VIEW -->
+    <section class="tv-stage-wrap" id="tvStageWrap">
+      <div class="tv-stage-main">
+        <!-- Oversized 10-Foot Scorebug -->
+        <div class="tv-scorebug" id="tvScorebug">
+          <div class="tv-sb-team" id="tvSbAway">
+            <div class="tv-sb-stripe" id="tvSbAwayStripe"></div>
+            <img class="tv-sb-logo" id="tvSbAwayLogo" alt="" />
+            <div class="tv-sb-info">
+              <div class="tv-sb-name-row">
+                <span class="tv-sb-rank hidden" id="tvSbAwayRank"></span>
+                <span class="tv-sb-abbr" id="tvSbAwayAbbr">---</span>
+                <span class="tv-sb-poss hidden" id="tvSbAwayPoss">●</span>
+              </div>
+              <div class="tv-sb-rec" id="tvSbAwayRec"></div>
+            </div>
+            <div class="tv-sb-score" id="tvSbAwayScore">0</div>
+          </div>
+
+          <div class="tv-sb-center">
+            <div class="tv-sb-clock" id="tvSbClock">LOADING</div>
+            <div class="tv-sb-situation" id="tvSbSituation">Connecting to FieldCast...</div>
+            <div class="tv-sb-net" id="tvSbNet"></div>
+          </div>
+
+          <div class="tv-sb-team home" id="tvSbHome">
+            <div class="tv-sb-score" id="tvSbHomeScore">0</div>
+            <div class="tv-sb-info home">
+              <div class="tv-sb-name-row">
+                <span class="tv-sb-poss hidden" id="tvSbHomePoss">●</span>
+                <span class="tv-sb-rank hidden" id="tvSbHomeRank"></span>
+                <span class="tv-sb-abbr" id="tvSbHomeAbbr">---</span>
+              </div>
+              <div class="tv-sb-rec" id="tvSbHomeRec"></div>
+            </div>
+            <img class="tv-sb-logo" id="tvSbHomeLogo" alt="" />
+            <div class="tv-sb-stripe" id="tvSbHomeStripe"></div>
+          </div>
+        </div>
+
+        <!-- Hero Broadcast SVG Field / Court / Diamond -->
+        <div class="tv-hero-canvas" id="tvHeroCanvas">
+          <div class="tv-empty-state">Loading live broadcast stage...</div>
+        </div>
+
+        <!-- Last Play Banner -->
+        <div class="tv-play-bar" id="tvPlayBar">
+          <span class="tv-play-tag" id="tvPlayTag">LAST PLAY</span>
+          <span class="tv-play-text" id="tvPlayText">Waiting for live game data...</span>
+        </div>
+      </div>
+
+      <!-- Split-Mode Side Video Pane (Slot 0) -->
+      <aside class="tv-split-video" id="tvSplitVideoPane">
+        <div class="tv-video-tile active-audio" id="tvSplitSlotHost" data-slot="0">
+          <video class="tv-video-el" id="tvSplitVideoEl" playsinline autoplay></video>
+          <div class="tv-video-overlay">
+            <span class="tv-video-label" id="tvSplitLabel">Tuner Slot 1 — Empty</span>
+            <span class="tv-audio-badge" id="tvSplitAudioBadge">🔊 AUDIO</span>
+          </div>
+          <div class="tv-video-empty" id="tvSplitEmpty">
+            <div class="tv-video-empty-icon">📺</div>
+            <div class="tv-video-empty-title">No Tuner Channel Assigned</div>
+            <div class="tv-video-empty-sub">Press <strong>OK</strong> to pick a Plex, Jellyfin, HDHomeRun, or M3U channel — or push one from the Web UI.</div>
+          </div>
+        </div>
+      </aside>
+    </section>
+
+    <!-- 2. MULTI-GAME WALL VIEW -->
+    <section class="tv-wall-wrap hidden" id="tvWallWrap">
+      <div class="tv-wall-grid" id="tvWallGrid"></div>
+    </section>
+
+    <!-- 3. SIMULCAST MULTI-VIEW (2-UP / 4-UP VIDEO GRID) -->
+    <section class="tv-multiview-wrap hidden" id="tvMultiViewWrap">
+      <div class="tv-multiview-grid count-2" id="tvMultiViewGrid">
+        <!-- 4 reusable video tiles (slots 0..3) -->
+        <div class="tv-mv-tile" id="tvMvTile0" data-slot="0" tabindex="0">
+          <video class="tv-video-el" id="tvMvVideo0" playsinline autoplay></video>
+          <div class="tv-video-overlay">
+            <span class="tv-slot-num">1</span>
+            <span class="tv-video-label" id="tvMvLabel0">Empty Slot</span>
+            <span class="tv-audio-badge" id="tvMvAudio0">🔊 AUDIO</span>
+          </div>
+          <div class="tv-video-empty" id="tvMvEmpty0">
+            <div class="tv-video-empty-icon">📺</div>
+            <div class="tv-video-empty-title">Simulcast Slot 1</div>
+            <div class="tv-video-empty-sub">Press OK to tune a channel or send from Web UI</div>
+          </div>
+        </div>
+
+        <div class="tv-mv-tile" id="tvMvTile1" data-slot="1" tabindex="0">
+          <video class="tv-video-el" id="tvMvVideo1" playsinline autoplay></video>
+          <div class="tv-video-overlay">
+            <span class="tv-slot-num">2</span>
+            <span class="tv-video-label" id="tvMvLabel1">Empty Slot</span>
+            <span class="tv-audio-badge muted" id="tvMvAudio1">🔇 MUTED</span>
+          </div>
+          <div class="tv-video-empty" id="tvMvEmpty1">
+            <div class="tv-video-empty-icon">📺</div>
+            <div class="tv-video-empty-title">Simulcast Slot 2</div>
+            <div class="tv-video-empty-sub">Press OK to tune a channel or send from Web UI</div>
+          </div>
+        </div>
+
+        <div class="tv-mv-tile" id="tvMvTile2" data-slot="2" tabindex="0">
+          <video class="tv-video-el" id="tvMvVideo2" playsinline autoplay></video>
+          <div class="tv-video-overlay">
+            <span class="tv-slot-num">3</span>
+            <span class="tv-video-label" id="tvMvLabel2">Empty Slot</span>
+            <span class="tv-audio-badge muted" id="tvMvAudio2">🔇 MUTED</span>
+          </div>
+          <div class="tv-video-empty" id="tvMvEmpty2">
+            <div class="tv-video-empty-icon">📺</div>
+            <div class="tv-video-empty-title">Simulcast Slot 3</div>
+            <div class="tv-video-empty-sub">Press OK to tune a channel or send from Web UI</div>
+          </div>
+        </div>
+
+        <div class="tv-mv-tile" id="tvMvTile3" data-slot="3" tabindex="0">
+          <video class="tv-video-el" id="tvMvVideo3" playsinline autoplay></video>
+          <div class="tv-video-overlay">
+            <span class="tv-slot-num">4</span>
+            <span class="tv-video-label" id="tvMvLabel3">Empty Slot</span>
+            <span class="tv-audio-badge muted" id="tvMvAudio3">🔇 MUTED</span>
+          </div>
+          <div class="tv-video-empty" id="tvMvEmpty3">
+            <div class="tv-video-empty-icon">📺</div>
+            <div class="tv-video-empty-title">Simulcast Slot 4</div>
+            <div class="tv-video-empty-sub">Press OK to tune a channel or send from Web UI</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- BOTTOM LIVE SCORE TICKER -->
+    <footer class="tv-ticker" id="tvTicker">
+      <div class="tv-ticker-track" id="tvTickerTrack"></div>
+    </footer>
+  </main>
+
+  <!-- D-PAD REMOTE CONTROL DRAWER -->
+  <div class="tv-drawer-backdrop hidden" id="tvDrawerBackdrop">
+    <div class="tv-drawer" id="tvDrawer" role="dialog" aria-label="FieldCast TV Controls">
+      <div class="tv-drawer-header">
+        <div>
+          <h2 class="tv-drawer-title">FieldCast TV Controls</h2>
+          <p class="tv-drawer-sub" id="tvDrawerSub">Use D-pad to navigate · OK to select · Back to close</p>
+        </div>
+        <button class="tv-btn tv-btn-close" id="tvCloseDrawerBtn" data-row="0">Close (Back)</button>
+      </div>
+
+      <div class="tv-drawer-body" id="tvDrawerBody">
+        <!-- Row 1: Layout -->
+        <div class="tv-drawer-section">
+          <div class="tv-section-label">Layout Mode</div>
+          <div class="tv-btn-row" data-nav-row="layout">
+            <button class="tv-btn" data-action="layout" data-layout="stage">Broadcast Stage</button>
+            <button class="tv-btn" data-action="layout" data-layout="wall">Multi-Game Wall</button>
+            <button class="tv-btn" data-action="layout" data-layout="split">Split Stage + Video</button>
+            <button class="tv-btn" data-action="layout" data-layout="multiview" data-mv="2">Simulcast 2-Up</button>
+            <button class="tv-btn" data-action="layout" data-layout="multiview" data-mv="4">Simulcast 4-Up</button>
+          </div>
+        </div>
+
+        <!-- Row 2: Sport -->
+        <div class="tv-drawer-section">
+          <div class="tv-section-label">Sport</div>
+          <div class="tv-btn-row" data-nav-row="sport">
+            <button class="tv-btn" data-action="sport" data-sport="nfl">NFL</button>
+            <button class="tv-btn" data-action="sport" data-sport="ncaaf">NCAAF</button>
+            <button class="tv-btn" data-action="sport" data-sport="mlb">MLB</button>
+            <button class="tv-btn" data-action="sport" data-sport="ncaam">NCAAM</button>
+            <button class="tv-btn" data-action="sport" data-sport="ncaaw">NCAAW</button>
+            <button class="tv-btn" data-action="sport" data-sport="nba">NBA</button>
+          </div>
+        </div>
+
+        <!-- Row 3: Games -->
+        <div class="tv-drawer-section">
+          <div class="tv-section-label">Games <span class="tv-section-count" id="tvDrawerGamesCount"></span></div>
+          <div class="tv-btn-row tv-scroll-row" id="tvDrawerGamesRow" data-nav-row="games"></div>
+        </div>
+
+        <!-- Row 4: Simulcast Video Slots -->
+        <div class="tv-drawer-section">
+          <div class="tv-section-label">Tuner &amp; Simulcast Video Slots <span class="tv-section-hint">(Select a slot, then pick a channel below)</span></div>
+          <div class="tv-btn-row" id="tvDrawerSlotsRow" data-nav-row="slots">
+            <button class="tv-btn active" data-action="selectSlot" data-slot="0" id="tvSlotBtn0">Slot 1: Empty</button>
+            <button class="tv-btn" data-action="selectSlot" data-slot="1" id="tvSlotBtn1">Slot 2: Empty</button>
+            <button class="tv-btn" data-action="selectSlot" data-slot="2" id="tvSlotBtn2">Slot 3: Empty</button>
+            <button class="tv-btn" data-action="selectSlot" data-slot="3" id="tvSlotBtn3">Slot 4: Empty</button>
+            <button class="tv-btn tv-btn-accent" data-action="focusSlotAudio" id="tvSlotAudioBtn">🔊 Set Audio Focus</button>
+            <button class="tv-btn tv-btn-danger" data-action="clearActiveSlot" id="tvSlotClearBtn">✕ Clear Slot</button>
+          </div>
+          <div class="tv-btn-row tv-scroll-row tv-channels-row" id="tvDrawerChannelsRow" data-nav-row="channels">
+            <span class="tv-muted-note">Loading tuner channels...</span>
+          </div>
+        </div>
+
+        <!-- Row 5: Sync, Mode & App Setup -->
+        <div class="tv-drawer-section">
+          <div class="tv-section-label">Playback, Sync &amp; Display Settings</div>
+          <div class="tv-btn-row" data-nav-row="controls">
+            <button class="tv-btn" data-action="toggleMode" id="tvCtrlModeBtn">Mode: LIVE</button>
+            <button class="tv-btn" data-action="delayStep" data-delta="-5">Delay -5s</button>
+            <button class="tv-btn" data-action="delayStep" data-delta="5" id="tvCtrlDelayBtn">Delay +5s (0s)</button>
+            <button class="tv-btn" data-action="toggleCycle" id="tvCtrlCycleBtn">Auto-Cycle: OFF</button>
+            <button class="tv-btn" data-action="toggleMute" id="tvCtrlMuteBtn">Audio: ON</button>
+            <button class="tv-btn" data-action="openSetup" id="tvCtrlSetupBtn">⚙ Server &amp; TV Name</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ON-SCREEN TOAST -->
+  <div class="tv-toast hidden" id="tvToast"></div>
+
+  <script src="/vendor/hls.min.js"></script>
+  <script src="/js/fieldRenderer.js?v=1.11.0"></script>
+  <script src="/js/courtRenderer.js?v=1.11.0"></script>
+  <script src="/js/diamondRenderer.js?v=1.11.0"></script>
+  <script src="/js/tvApp.js?v=1.11.0"></script>
+</body>
+</html>

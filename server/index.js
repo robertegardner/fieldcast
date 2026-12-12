@@ -19,6 +19,7 @@ const transcoder = require('./media/transcoder');
 const googleTv = require('./media/googleTv');
 const atvRemote = require('./media/atvRemote');
 const deepLinkResolver = require('./media/deepLinkResolver');
+const tvDisplays = require('./media/tvDisplays');
 
 // Load .env if present (minimal zero-dep loader)
 const envPath = path.join(__dirname, '..', '.env');
@@ -297,11 +298,26 @@ app.get('/api/media/channels', async (req, res) => {
 });
 
 app.post('/api/media/tune', async (req, res) => {
-  const { source, channelId, streamUrl, mode = 'video', mediaType } = req.body || {};
+  const {
+    source,
+    channelId,
+    streamUrl,
+    mode = 'video',
+    mediaType,
+    keepExistingSessions = false,
+    previousSessionId = null
+  } = req.body || {};
   const cfg = loadConfig();
 
-  // Release any previous FFmpeg transcode session immediately before tuning
-  transcoder.stopAllSessions();
+  // Release previous FFmpeg transcode session(s) before tuning.
+  // Simulcast / Multi-View clients pass keepExistingSessions=true so sibling slots stay live.
+  if (keepExistingSessions) {
+    if (previousSessionId) {
+      transcoder.stopSession(String(previousSessionId));
+    }
+  } else {
+    transcoder.stopAllSessions();
+  }
 
   try {
     if (source === 'jellyfin') {
@@ -690,6 +706,74 @@ app.get('/downloads/fieldcast-adb-helper.apk', (req, res) => {
     return res.status(404).json({ error: 'ADB Helper APK not built yet.' });
   }
   res.download(apkPath, 'fieldcast-adb-helper.apk');
+});
+
+// Direct download of the FieldCast TV (Android TV / Google TV Leanback) APK
+app.get('/downloads/fieldcast-tv.apk', (req, res) => {
+  const distDir = path.join(__dirname, '..', 'dist');
+  const preferred = `fieldcast-tv-v${APP_VERSION}.apk`;
+  let fileName = preferred;
+  let apkPath = path.join(distDir, preferred);
+  if (!fs.existsSync(apkPath) && fs.existsSync(distDir)) {
+    const candidates = fs.readdirSync(distDir)
+      .filter(f => /^fieldcast-tv.*\.apk$/i.test(f))
+      .sort()
+      .reverse();
+    if (candidates.length) {
+      fileName = candidates[0];
+      apkPath = path.join(distDir, fileName);
+    }
+  }
+  if (!fs.existsSync(apkPath)) {
+    return res.status(404).json({ error: 'FieldCast TV APK not built yet.' });
+  }
+  res.download(apkPath, fileName);
+});
+
+// ========================
+// FIELDCAST TV DISPLAYS HUB (Multi-TV Remote Control & Simulcast)
+// ========================
+
+app.post('/api/media/stop-session', (req, res) => {
+  const { sessionId } = req.body || {};
+  if (sessionId) {
+    transcoder.stopSession(String(sessionId));
+  }
+  res.json({ ok: true });
+});
+
+app.get('/api/tv-displays', (req, res) => {
+  res.json({ displays: tvDisplays.listDisplays() });
+});
+
+app.get('/api/tv-displays/events', tvDisplays.handleDisplaySse);
+app.get('/api/tv-displays/controller-events', tvDisplays.handleControllerSse);
+
+app.post('/api/tv-displays/:id/state', (req, res) => {
+  const updated = tvDisplays.updateDisplayState(req.params.id, req.body || {});
+  if (!updated) {
+    return res.status(400).json({ error: 'Invalid display ID.' });
+  }
+  res.json({ ok: true, display: updated });
+});
+
+app.post('/api/tv-displays/:id/command', (req, res) => {
+  const result = tvDisplays.sendCommand(req.params.id, req.body || {});
+  if (!result.ok) {
+    return res.status(404).json(result);
+  }
+  res.json(result);
+});
+
+app.delete('/api/tv-displays/:id', (req, res) => {
+  const removed = tvDisplays.removeDisplay(req.params.id);
+  res.json({ ok: removed });
+});
+
+// Clean shortcut URL for FieldCast TV 10-foot interface
+app.get('/tv', (req, res) => {
+  res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+  res.sendFile(path.join(__dirname, '..', 'public', 'tv.html'));
 });
 
 // Local vendor bundle (offline-friendly HLS.js)

@@ -1,0 +1,79 @@
+1<?xml version="1.0" encoding="utf-8"?>
+2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+3    package="com.fieldcast.tv"
+4    android:versionCode="1"
+5    android:versionName="1.11.0" >
+6
+7    <uses-sdk
+8        android:minSdkVersion="26"
+9        android:targetSdkVersion="35" />
+10
+11    <uses-permission android:name="android.permission.INTERNET" />
+11-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:4:5-67
+11-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:4:22-64
+12    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+12-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:5:5-79
+12-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:5:22-76
+13
+14    <!-- Android TV / Google TV Leanback declarations -->
+15    <uses-feature
+15-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:8:5-87
+16        android:name="android.software.leanback"
+16-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:8:19-59
+17        android:required="false" />
+17-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:8:60-84
+18    <uses-feature
+18-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:9:5-90
+19        android:name="android.hardware.touchscreen"
+19-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:9:19-62
+20        android:required="false" />
+20-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:9:63-87
+21
+22    <application
+22-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:11:5-34:19
+23        android:allowBackup="true"
+23-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:12:9-35
+24        android:banner="@drawable/tv_banner"
+24-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:13:9-45
+25        android:extractNativeLibs="false"
+26        android:hardwareAccelerated="true"
+26-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:14:9-43
+27        android:icon="@drawable/ic_launcher"
+27-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:15:9-45
+28        android:label="@string/app_name"
+28-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:16:9-41
+29        android:supportsRtl="true"
+29-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:17:9-35
+30        android:theme="@style/Theme.FieldCastTv"
+30-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:18:9-49
+31        android:usesCleartextTraffic="true" >
+31-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:19:9-44
+32        <activity
+32-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:21:9-32:20
+33            android:name="com.fieldcast.tv.TvMainActivity"
+33-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:22:13-43
+34            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
+34-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:26:13-141
+35            android:exported="true"
+35-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:23:13-36
+36            android:launchMode="singleTask"
+36-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:24:13-44
+37            android:screenOrientation="landscape" >
+37-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:25:13-50
+38            <intent-filter>
+38-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:27:13-31:29
+39                <action android:name="android.intent.action.MAIN" />
+39-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:28:17-69
+39-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:28:25-66
+40
+41                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+41-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:29:17-86
+41-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:29:27-83
+42                <category android:name="android.intent.category.LAUNCHER" />
+42-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:30:17-77
+42-->/mnt/shared/Documents/fieldcast/android/tv-display/src/main/AndroidManifest.xml:30:27-74
+43            </intent-filter>
+44        </activity>
+45    </application>
+46
+47</manifest>

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/styles.css?v=1.10.1" />
+  <link rel="stylesheet" href="/css/styles.css?v=1.11.0" />
 </head>
 <body class="layout-gamecast">
   <!-- TOP CONTROL HEADER -->
@@ -25,7 +25,7 @@
         <div class="brand-text">
           <div class="brand-title-row">
             <h1 class="brand-title">FIELDCAST</h1>
-            <span class="version-pill" id="appVersionBadge" title="FieldCast version">v1.10.1</span>
+            <span class="version-pill" id="appVersionBadge" title="FieldCast version">v1.11.0</span>
           </div>
           <span class="brand-sub" id="weekLabel">NFL LIVE</span>
         </div>
@@ -69,6 +69,15 @@
         <span class="star-glyph">★</span>
         <span>Favorites</span>
         <span class="fav-count-pill" id="favHeaderCount">0</span>
+      </button>
+
+      <button class="icon-btn tv-header-btn" id="sendToTvBtn" title="1-click Send current game to FieldCast TV">
+        <span>📺 Send to TV</span>
+      </button>
+
+      <button class="icon-btn tv-header-btn" id="openTvDisplaysBtn" title="Control FieldCast TV Displays & Simulcast Multi-View">
+        <span>TVs</span>
+        <span class="fav-count-pill tv-count-pill" id="tvDisplaysCount">0</span>
       </button>
 
       <button class="icon-btn" id="openTunersBtn" title="Configure Plex, Jellyfin, HDHomeRun & Radio">
@@ -731,14 +740,98 @@
     </div>
   </div>
 
+  <!-- ============================================ -->
+  <!-- FIELDCAST TV DISPLAYS REMOTE CONTROL MODAL   -->
+  <!-- ============================================ -->
+  <div class="modal-backdrop hidden" id="tvDisplaysModal" role="dialog" aria-modal="true" aria-label="FieldCast TV Displays">
+    <div class="modal-card tv-displays-modal">
+      <div class="modal-header">
+        <div>
+          <h2>📺 FieldCast TV Displays &amp; Simulcast Remote</h2>
+          <p class="modal-sub">Push games, switch layouts, adjust spoiler-free delay, and assign multi-source tuner streams to any connected Google TV Streamer running FieldCast TV.</p>
+        </div>
+        <button class="icon-btn icon-only" id="closeTvDisplaysModalBtn" aria-label="Close">✕</button>
+      </div>
+
+      <div class="modal-body tv-modal-body">
+        <div class="tv-modal-toolbar">
+          <a class="btn-ghost-sm" href="/tv" target="_blank" rel="noopener">Open /tv Preview</a>
+          <a class="btn-ghost-sm" href="/downloads/fieldcast-tv.apk">⬇ Download FieldCast TV APK</a>
+        </div>
+
+        <div class="tv-displays-list" id="tvDisplaysList"></div>
+
+        <div class="tv-control-panel hidden" id="tvControlPanel">
+          <div class="tv-ctrl-head">
+            <h3 id="tvCtrlSelectedTitle">Controlling: FieldCast TV</h3>
+            <div class="btn-row">
+              <button class="btn-primary-sm" id="tvRemotePushCurrentBtn">📺 Push Current Game</button>
+              <button class="btn-ghost-sm" id="tvRemoteMuteBtn">🔊 Mute TV</button>
+              <button class="btn-ghost-sm" id="tvRemoteOpenMenuBtn">☰ Open TV Menu</button>
+            </div>
+          </div>
+
+          <div class="tv-ctrl-section">
+            <div class="tv-ctrl-label">Layout Mode</div>
+            <div class="tv-ctrl-pills">
+              <button class="btn-ghost-sm" data-tv-layout="stage">Broadcast Stage</button>
+              <button class="btn-ghost-sm" data-tv-layout="wall">Multi-Game Wall</button>
+              <button class="btn-ghost-sm" data-tv-layout="split">Split Stage + Video</button>
+              <button class="btn-ghost-sm" data-tv-layout="multiview" data-tv-mv="2">Simulcast 2-Up</button>
+              <button class="btn-ghost-sm" data-tv-layout="multiview" data-tv-mv="4">Simulcast 4-Up</button>
+            </div>
+          </div>
+
+          <div class="tv-ctrl-section">
+            <div class="tv-ctrl-label">Sport &amp; Feed Mode</div>
+            <div class="tv-ctrl-pills">
+              <button class="btn-ghost-sm" data-tv-sport="nfl">NFL</button>
+              <button class="btn-ghost-sm" data-tv-sport="ncaaf">NCAAF</button>
+              <button class="btn-ghost-sm" data-tv-sport="mlb">MLB</button>
+              <button class="btn-ghost-sm" data-tv-sport="ncaam">NCAAM</button>
+              <button class="btn-ghost-sm" data-tv-sport="ncaaw">NCAAW</button>
+              <button class="btn-ghost-sm" data-tv-sport="nba">NBA</button>
+              <span class="tv-ctrl-sep"></span>
+              <button class="btn-ghost-sm" id="tvRemoteLiveBtn">LIVE</button>
+              <button class="btn-ghost-sm" id="tvRemoteSimBtn">SIM</button>
+            </div>
+          </div>
+
+          <div class="tv-ctrl-section tv-ctrl-row-2">
+            <div>
+              <div class="tv-ctrl-label">Spoiler-Free Graphics Delay: <strong id="tvRemoteDelayVal">+0s</strong></div>
+              <input type="range" id="tvRemoteDelaySlider" min="0" max="45" step="1" value="0" style="width:100%;" />
+            </div>
+            <div>
+              <div class="tv-ctrl-label">Auto-Cycle Games</div>
+              <div class="tv-ctrl-pills">
+                <button class="btn-ghost-sm" id="tvRemoteCycleToggle">Auto-Cycle: OFF</button>
+                <label class="tv-checkbox-inline">
+                  <input type="checkbox" id="tvRemoteCycleFavs" />
+                  <span>★ Favorites Only</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="tv-ctrl-section">
+            <div class="tv-ctrl-label">Simulcast Tuner Slots (Plex / Jellyfin / HDHomeRun / M3U / Presets)</div>
+            <div class="tv-slots-grid" id="tvRemoteSlotsGrid"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notification -->
   <div class="toast hidden" id="toast"></div>
 
   <script src="/vendor/hls.min.js"></script>
-  <script src="/js/fieldRenderer.js?v=1.10.1"></script>
-  <script src="/js/courtRenderer.js?v=1.10.1"></script>
-  <script src="/js/diamondRenderer.js?v=1.10.1"></script>
-  <script src="/js/mediaController.js?v=1.10.1"></script>
-  <script src="/js/app.js?v=1.10.1"></script>
+  <script src="/js/fieldRenderer.js?v=1.11.0"></script>
+  <script src="/js/courtRenderer.js?v=1.11.0"></script>
+  <script src="/js/diamondRenderer.js?v=1.11.0"></script>
+  <script src="/js/mediaController.js?v=1.11.0"></script>
+  <script src="/js/app.js?v=1.11.0"></script>
+  <script src="/js/tvRemoteController.js?v=1.11.0"></script>
 </body>
 </html>

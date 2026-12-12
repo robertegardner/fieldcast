@@ -1,0 +1,38 @@
+{
+    "logs": [
+        {
+            "outputFile": "com.fieldcast.tv.tv-display-release-4:/values_values.arsc.flat",
+            "map": [
+                {
+                    "source": "/mnt/shared/Documents/fieldcast/android/tv-display/src/main/res/values/styles.xml",
+                    "from": {
+                        "startLines": "2",
+                        "startColumns": "4",
+                        "startOffsets": "55",
+                        "endLines": "6",
+                        "endColumns": "12",
+                        "endOffsets": "336"
+                    },
+                    "to": {
+                        "startLines": "3",
+                        "startColumns": "4",
+                        "startOffsets": "105",
+                        "endLines": "7",
+                        "endColumns": "12",
+                        "endOffsets": "386"
+                    }
+                },
+                {
+                    "source": "/mnt/shared/Documents/fieldcast/android/tv-display/src/main/res/values/strings.xml",
+                    "from": {
+                        "startLines": "2",
+                        "startColumns": "4",
+                        "startOffsets": "55",
+                        "endColumns": "49",
+                        "endOffsets": "100"
+                    }
+                }
+            ]
+        }
+    ]
+}

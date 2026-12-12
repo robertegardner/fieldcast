@@ -1,0 +1,4 @@
+com.fieldcast.tv:style/Theme.FieldCastTv = 0x7f030000
+com.fieldcast.tv:string/app_name = 0x7f020000
+com.fieldcast.tv:drawable/tv_banner = 0x7f010001
+com.fieldcast.tv:drawable/ic_launcher = 0x7f010000
