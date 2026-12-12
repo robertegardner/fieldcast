@@ -10,6 +10,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.JsPromptResult;
@@ -50,6 +51,24 @@ public class MainActivity extends Activity {
 
         rootContainer = new FrameLayout(this);
         rootContainer.setBackgroundColor(Color.parseColor("#090D12"));
+        rootContainer.setOnApplyWindowInsetsListener((v, insets) -> {
+            if (customFullscreenView != null) {
+                v.setPadding(0, 0, 0, 0);
+            } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                android.graphics.Insets bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()
+                );
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            } else {
+                v.setPadding(
+                    insets.getSystemWindowInsetLeft(),
+                    insets.getSystemWindowInsetTop(),
+                    insets.getSystemWindowInsetRight(),
+                    insets.getSystemWindowInsetBottom()
+                );
+            }
+            return insets;
+        });
         setContentView(rootContainer);
 
         webView = new WebView(this);
@@ -67,7 +86,8 @@ public class MainActivity extends Activity {
         settings.setAllowFileAccess(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         settings.setUseWideViewPort(true);
-        settings.setLoadWithOverviewMode(true);
+        settings.setLoadWithOverviewMode(false);
+        settings.setSupportZoom(false);
         settings.setBuiltInZoomControls(false);
 
         webView.addJavascriptInterface(new ChromebookBridge(), "FieldCastAndroid");

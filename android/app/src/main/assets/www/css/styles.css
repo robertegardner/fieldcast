@@ -3361,3 +3361,242 @@ body.layout-tv.tv-idle .topbar {
   border-color: rgba(239, 68, 68, 0.45);
   color: #fca5a5;
 }
+
+/* ========================================================
+   PHONE & FOLDABLE (PIXEL FOLD COVER + UNFOLDED) LAYOUT
+   Prevents horizontal panning/scrolling on 360dp-960dp screens
+   ======================================================== */
+html, body {
+  max-width: 100vw;
+  overflow-x: hidden;
+}
+
+.workspace,
+.gamecast-view,
+.gamecast-primary,
+.gamecast-sidebar,
+.ticker-strip {
+  max-width: 100%;
+  min-width: 0;
+}
+
+/* Foldable Unfolded / Compact Tablet (<= 960px, e.g. Pixel Fold inner ~840dp) */
+@media (max-width: 960px) {
+  .topbar {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 0;
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .topbar-left {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .sport-selector {
+    display: flex !important;
+    width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 2px;
+  }
+
+  .sport-selector::-webkit-scrollbar {
+    display: none;
+  }
+
+  .sport-btn {
+    flex-shrink: 0;
+    padding: 5px 10px;
+    font-size: 12px;
+  }
+
+  .layout-switcher {
+    order: 2;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+  }
+
+  .layout-switcher::-webkit-scrollbar {
+    display: none;
+  }
+
+  .topbar-right {
+    order: 3;
+    margin-left: auto;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .game-filter-bar {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 10px;
+  }
+
+  .filter-search-wrap {
+    flex: 1 1 160px;
+    min-width: 0;
+  }
+
+  .filter-pills {
+    display: flex;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    max-width: 100%;
+    scrollbar-width: none;
+  }
+
+  .filter-pills::-webkit-scrollbar {
+    display: none;
+  }
+
+  .workspace {
+    padding: 8px 10px 18px;
+  }
+
+  .gamecast-view {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .redzone-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .hero-field-container svg {
+    width: 100%;
+    height: auto;
+    max-width: 100%;
+  }
+
+  .modal-card,
+  .tv-displays-modal {
+    width: 96vw;
+    max-width: 96vw;
+    max-height: 92dvh;
+  }
+}
+
+/* Phone & Pixel Fold Cover Screen (<= 600px, e.g. ~412dp wide) */
+@media (max-width: 600px) {
+  .topbar {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+
+  .brand-title {
+    font-size: 16px;
+  }
+
+  .brand-sub {
+    font-size: 10px;
+  }
+
+  .topbar-right {
+    width: 100%;
+    justify-content: space-between;
+    gap: 5px;
+  }
+
+  .topbar-right .icon-btn {
+    padding: 5px 8px;
+    font-size: 11.5px;
+    gap: 4px;
+  }
+
+  #openFavoritesBtn > span:nth-child(2),
+  #openTunersBtn > span {
+    display: none;
+  }
+
+  .mode-tab {
+    padding: 5px 9px;
+    font-size: 11.5px;
+  }
+
+  .mode-key {
+    display: none;
+  }
+
+  /* Compact side-by-side scorebug (never overflows 360-412dp screens!) */
+  .scorebug {
+    grid-template-columns: minmax(0, 1fr) minmax(88px, auto) minmax(0, 1fr) !important;
+    min-height: 58px;
+  }
+
+  .scorebug-team {
+    padding: 6px 8px;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .team-logo {
+    width: 26px;
+    height: 26px;
+    flex-shrink: 0;
+  }
+
+  .team-abbr {
+    font-size: 16px;
+  }
+
+  .team-record,
+  .team-sub-row {
+    display: none;
+  }
+
+  .team-score {
+    font-size: 24px;
+    min-width: 24px;
+  }
+
+  .scorebug-center {
+    border-top: none !important;
+    border-bottom: none !important;
+    border-left: 1px solid var(--border-subtle) !important;
+    border-right: 1px solid var(--border-subtle) !important;
+    padding: 4px 6px;
+    min-width: 84px;
+  }
+
+  .scorebug-clock {
+    font-size: 13px;
+  }
+
+  .scorebug-down {
+    font-size: 10.5px;
+  }
+
+  .ticker-scroll {
+    padding: 4px 8px;
+  }
+
+  .redzone-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .tv-slots-grid,
+  .tv-displays-list,
+  .form-grid-2 {
+    grid-template-columns: 1fr;
+  }
+
+  .telemetry-tabs {
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+  }
+
+  .telemetry-tabs::-webkit-scrollbar {
+    display: none;
+  }
+}
