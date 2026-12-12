@@ -709,7 +709,7 @@ app.get('/downloads/fieldcast-adb-helper.apk', (req, res) => {
 });
 
 // Direct download of the FieldCast TV (Android TV / Google TV Leanback) APK
-app.get('/downloads/fieldcast-tv.apk', (req, res) => {
+function sendTvApk(req, res) {
   const distDir = path.join(__dirname, '..', 'dist');
   const preferred = `fieldcast-tv-v${APP_VERSION}.apk`;
   let fileName = preferred;
@@ -728,7 +728,10 @@ app.get('/downloads/fieldcast-tv.apk', (req, res) => {
     return res.status(404).json({ error: 'FieldCast TV APK not built yet.' });
   }
   res.download(apkPath, fileName);
-});
+}
+app.get('/downloads/fieldcast-tv.apk', sendTvApk);
+app.get('/tv.apk', sendTvApk);
+app.get('/app.apk', (req, res) => res.redirect(302, '/downloads/fieldcast-chromebook.apk'));
 
 // ========================
 // FIELDCAST TV DISPLAYS HUB (Multi-TV Remote Control & Simulcast)

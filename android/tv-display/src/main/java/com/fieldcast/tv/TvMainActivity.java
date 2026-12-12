@@ -37,6 +37,7 @@ public class TvMainActivity extends Activity {
     private static final String KEY_SERVER_URL = "server_url";
     private static final String KEY_DISPLAY_NAME = "display_name";
     private static final String KEY_DISPLAY_ID = "display_id";
+    private static final String DEFAULT_SERVER_URL = "http://192.168.6.111:3001";
 
     private WebView webView;
     private boolean setupDialogShowing = false;
@@ -65,10 +66,10 @@ public class TvMainActivity extends Activity {
 
         String savedUrl = getPrefs().getString(KEY_SERVER_URL, "").trim();
         if (savedUrl.isEmpty()) {
-            showSetupDialog(true);
-        } else {
-            loadFieldCastTv(savedUrl);
+            savedUrl = DEFAULT_SERVER_URL;
+            getPrefs().edit().putString(KEY_SERVER_URL, savedUrl).apply();
         }
+        loadFieldCastTv(savedUrl);
     }
 
     @Override
