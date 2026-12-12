@@ -52,10 +52,11 @@ window.FieldRenderer = (function () {
     const away = game.away || {};
     const sit = game.situation || null;
 
+    const isCollegeFb = game.sport === 'ncaaf';
     const homeColor = home.color || '#1d4ed8';
     const awayColor = away.color || '#b91c1c';
-    const homeName = (home.name || home.abbreviation || 'HOME').toUpperCase();
-    const awayName = (away.name || away.abbreviation || 'AWAY').toUpperCase();
+    const homeName = ((isCollegeFb ? (home.location || home.shortDisplayName || home.name) : (home.name || home.abbreviation)) || 'HOME').toUpperCase();
+    const awayName = ((isCollegeFb ? (away.location || away.shortDisplayName || away.name) : (away.name || away.abbreviation)) || 'AWAY').toUpperCase();
 
     // 1. Alternating 5-yard mowed turf bands (100 yards = 20 bands of 50px)
     let turfBands = '';
@@ -77,7 +78,7 @@ window.FieldRenderer = (function () {
       `;
     }
 
-    // 3. Yard lines (every 5 yards) & NFL hash marks (every 1 yard)
+    // 3. Yard lines (every 5 yards) & hash marks (wider NCAA hashes vs narrower NFL hashes)
     let linesSvg = '';
     for (let yd = 0; yd <= 100; yd += 5) {
       const x = yardToX(yd);
@@ -88,6 +89,11 @@ window.FieldRenderer = (function () {
       linesSvg += `<line x1="${x}" y1="0" x2="${x}" y2="533" stroke="rgba(255,255,255,${opacity})" stroke-width="${strokeW}" />`;
     }
 
+    const hashTopY1 = isCollegeFb ? 168 : 205;
+    const hashTopY2 = isCollegeFb ? 178 : 215;
+    const hashBotY1 = isCollegeFb ? 355 : 318;
+    const hashBotY2 = isCollegeFb ? 365 : 328;
+
     let hashesSvg = '';
     for (let yd = 1; yd < 100; yd++) {
       if (yd % 5 === 0) continue;
@@ -95,8 +101,8 @@ window.FieldRenderer = (function () {
       hashesSvg += `
         <line x1="${x}" y1="8" x2="${x}" y2="18" stroke="rgba(255,255,255,0.34)" stroke-width="1.2" />
         <line x1="${x}" y1="515" x2="${x}" y2="525" stroke="rgba(255,255,255,0.34)" stroke-width="1.2" />
-        <line x1="${x}" y1="205" x2="${x}" y2="215" stroke="rgba(255,255,255,0.34)" stroke-width="1.2" />
-        <line x1="${x}" y1="318" x2="${x}" y2="328" stroke="rgba(255,255,255,0.34)" stroke-width="1.2" />
+        <line x1="${x}" y1="${hashTopY1}" x2="${x}" y2="${hashTopY2}" stroke="rgba(255,255,255,0.34)" stroke-width="1.2" />
+        <line x1="${x}" y1="${hashBotY1}" x2="${x}" y2="${hashBotY2}" stroke="rgba(255,255,255,0.34)" stroke-width="1.2" />
       `;
     }
 

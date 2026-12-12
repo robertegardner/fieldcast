@@ -1,4 +1,5 @@
 const nfl = require('./nfl');
+const ncaaf = require('./ncaaf');
 const mlb = require('./mlb');
 const { createBasketballAdapter } = require('./basketball');
 
@@ -31,6 +32,8 @@ const nba = createBasketballAdapter({
 
 const adapters = {
   nfl,
+  ncaaf,
+  cfb: ncaaf,
   mlb,
   ncaam,
   ncaab: ncaam,
@@ -40,6 +43,7 @@ const adapters = {
 
 const registryMeta = [
   { id: 'nfl', name: 'NFL', displayName: 'NFL Football', sportType: 'football', supported: true },
+  { id: 'ncaaf', name: 'NCAAF', displayName: 'NCAA Football', sportType: 'football', isCollege: true, supported: true },
   { id: 'mlb', name: 'MLB', displayName: 'MLB Baseball', sportType: 'baseball', supported: true },
   { id: 'ncaam', name: 'NCAAM', displayName: "NCAA Men's Basketball", sportType: 'basketball', isCollege: true, supported: true },
   { id: 'ncaaw', name: 'NCAAW', displayName: "NCAA Women's Basketball", sportType: 'basketball', isCollege: true, supported: true },

@@ -32,6 +32,7 @@ import java.util.concurrent.Executors;
 public class LocalFieldCastServer {
     private final Context context;
     private final EspnNflService nflService;
+    private final EspnNflService ncaafService;
     private final EspnMultiSportService multiSportService;
     private final MediaTunerService mediaService;
     private final ExecutorService pool = Executors.newCachedThreadPool();
@@ -43,6 +44,7 @@ public class LocalFieldCastServer {
     public LocalFieldCastServer(Context context) {
         this.context = context.getApplicationContext();
         this.nflService = new EspnNflService();
+        this.ncaafService = new EspnNflService("ncaaf", EspnNflService.ESPN_NCAAF_BASE);
         this.multiSportService = new EspnMultiSportService();
         this.mediaService = new MediaTunerService(this.context);
     }
@@ -130,7 +132,7 @@ public class LocalFieldCastServer {
     private void route(String method, String path, Map<String, String> query,
                        Map<String, String> reqHeaders, byte[] body, OutputStream out) throws Exception {
         if ("/api/health".equals(path)) {
-            String appVer = "1.9.0";
+            String appVer = "1.10.0";
             try {
                 appVer = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
             } catch (Exception ignored) {}
@@ -147,6 +149,7 @@ public class LocalFieldCastServer {
         if ("/api/sports".equals(path)) {
             JSONArray sp = new JSONArray()
                 .put(new JSONObject().put("id", "nfl").put("name", "NFL").put("sportType", "football").put("supported", true))
+                .put(new JSONObject().put("id", "ncaaf").put("name", "NCAAF").put("sportType", "football").put("isCollege", true).put("supported", true))
                 .put(new JSONObject().put("id", "mlb").put("name", "MLB").put("sportType", "baseball").put("supported", true))
                 .put(new JSONObject().put("id", "ncaam").put("name", "NCAAM").put("sportType", "basketball").put("supported", true))
                 .put(new JSONObject().put("id", "ncaaw").put("name", "NCAAW").put("sportType", "basketball").put("supported", true))
@@ -172,6 +175,7 @@ public class LocalFieldCastServer {
             if (segs.length >= 2) {
                 String sport = segs[0].toLowerCase(Locale.ROOT);
                 if ("ncaab".equals(sport)) sport = "ncaam";
+                if ("cfb".equals(sport)) sport = "ncaaf";
                 String action = segs[1];
                 String mode = "demo".equals(query.get("mode")) ? "demo" : "live";
                 String dates = query.get("dates");
@@ -183,7 +187,9 @@ public class LocalFieldCastServer {
                     if ("scoreboard".equals(action)) {
                         JSONObject sb = "nfl".equals(sport)
                             ? nflService.getScoreboard(mode, dates)
-                            : multiSportService.getScoreboard(sport, mode, dates);
+                            : ("ncaaf".equals(sport)
+                                ? ncaafService.getScoreboard(mode, dates)
+                                : multiSportService.getScoreboard(sport, mode, dates));
                         sendJson(out, 200, sb.toString());
                         return;
                     }
@@ -191,7 +197,9 @@ public class LocalFieldCastServer {
                         String eventId = segs[2];
                         JSONObject sum = "nfl".equals(sport)
                             ? nflService.getGameSummary(eventId, mode)
-                            : multiSportService.getGameSummary(sport, eventId, mode, dates);
+                            : ("ncaaf".equals(sport)
+                                ? ncaafService.getGameSummary(eventId, mode)
+                                : multiSportService.getGameSummary(sport, eventId, mode, dates));
                         sendJson(out, 200, sum.toString());
                         return;
                     }

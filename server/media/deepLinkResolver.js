@@ -194,7 +194,8 @@ function teamTokens(team) {
 function matchesSportAir(airing, sportId) {
   const s = String(airing.sport?.name || '').toLowerCase();
   const l = String(airing.league?.name || '').toLowerCase();
-  if (sportId === 'nfl') return s.includes('football') && (l.includes('nfl') || !l.includes('ncaa'));
+  if (sportId === 'nfl') return s.includes('football') && (l.includes('nfl') || (!l.includes('ncaa') && !l.includes('college')));
+  if (sportId === 'ncaaf') return s.includes('football') && (l.includes('ncaa') || l.includes('college') || l.includes('cfb') || !l.includes('nfl'));
   if (sportId === 'mlb') return s.includes('baseball') && (l.includes('mlb') || !l.includes('ncaa'));
   if (sportId === 'nba') return s.includes('basketball') && l.includes('nba');
   if (sportId === 'ncaam') return s.includes('basketball') && (l.includes('ncaam') || l.includes('men') || l.includes('college'));

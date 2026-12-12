@@ -47,6 +47,7 @@ function defaultConfig() {
     },
     favorites: {
       nfl: [],
+      ncaaf: [],
       mlb: [],
       ncaam: [],
       ncaaw: [],

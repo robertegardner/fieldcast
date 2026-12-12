@@ -9,13 +9,14 @@
  */
 
 (function () {
-  const WEB_UI_VERSION = '1.9.0';
+  const WEB_UI_VERSION = '1.10.0';
 
-  const COLLEGE_SPORTS = new Set(['ncaam', 'ncaaw']);
+  const COLLEGE_SPORTS = new Set(['ncaaf', 'ncaam', 'ncaaw']);
   const BASKETBALL_SPORTS = new Set(['ncaam', 'ncaaw', 'nba']);
   const BASEBALL_SPORTS = new Set(['mlb']);
   const SPORT_LABELS = {
     nfl: 'NFL',
+    ncaaf: 'NCAA Football',
     mlb: 'MLB',
     ncaam: "NCAA Men's",
     ncaaw: "NCAA Women's",
@@ -107,7 +108,7 @@
     rzOnlyFavs: false,
 
     // Favorite Teams (server-persisted in data/config.json + localStorage backup)
-    favorites: { nfl: [], mlb: [], ncaam: [], ncaaw: [], nba: [] },
+    favorites: { nfl: [], ncaaf: [], mlb: [], ncaam: [], ncaaw: [], nba: [] },
     favModalSport: 'ncaam',
     favSearchQuery: '',
     favConfFilter: 'all',
@@ -157,7 +158,7 @@
   }
 
   function getDateParam() {
-    if ((!isBasketball() && !isBaseball()) || state.dateOffsetDays === 0) return null;
+    if ((!isCollege() && !isBasketball() && !isBaseball()) || state.dateOffsetDays === 0) return null;
     const d = new Date();
     d.setDate(d.getDate() + state.dateOffsetDays);
     const y = d.getFullYear();
@@ -167,7 +168,7 @@
   }
 
   function getDateDisplayLabel() {
-    if (state.dateOffsetDays === 0) return 'Today';
+    if (state.dateOffsetDays === 0) return state.sport === 'ncaaf' ? 'This Week' : 'Today';
     if (state.dateOffsetDays === -1) return 'Yesterday';
     if (state.dateOffsetDays === 1) return 'Tomorrow';
     const d = new Date();
@@ -234,7 +235,7 @@
       if (!res.ok) return;
       const data = await res.json();
       if (!data || !data.favorites) return;
-      const merged = { nfl: [], mlb: [], ncaam: [], ncaaw: [], nba: [], ...data.favorites };
+      const merged = { nfl: [], ncaaf: [], mlb: [], ncaam: [], ncaaw: [], nba: [], ...data.favorites };
       if (JSON.stringify(merged) !== JSON.stringify(state.favorites)) {
         state.favorites = merged;
         try {
@@ -432,8 +433,8 @@
     document.getElementById('finderRankedPill').classList.toggle('hidden', !college);
     document.getElementById('confFilterSelect').classList.toggle('hidden', !hasDivisions);
     document.getElementById('finderConfSelect').classList.toggle('hidden', !hasDivisions);
-    document.getElementById('dateStepper').classList.toggle('hidden', !isBasketball() && !isBaseball());
-    document.getElementById('finderDateStepper').classList.toggle('hidden', !isBasketball() && !isBaseball());
+    document.getElementById('dateStepper').classList.toggle('hidden', !college && !isBasketball() && !isBaseball());
+    document.getElementById('finderDateStepper').classList.toggle('hidden', !college && !isBasketball() && !isBaseball());
 
     const dateLbl = getDateDisplayLabel();
     document.getElementById('dateTodayBtn').textContent = dateLbl;
@@ -458,7 +459,7 @@
           confCounts.set(c, (confCounts.get(c) || 0) + 1);
         }
       }
-      const priority = ['SEC', 'Big Ten', 'Big 12', 'ACC', 'Big East', 'WCC', 'MWC', 'A-10', 'American',
+      const priority = ['SEC', 'Big Ten', 'Big 12', 'ACC', 'Pac-12', 'American', 'MWC', 'Sun Belt', 'MAC', 'CUSA', 'FBS Indep.', 'Big East', 'WCC', 'A-10',
         'AL East', 'AL Central', 'AL West', 'NL East', 'NL Central', 'NL West'];
       const confs = Array.from(confCounts.keys()).sort((a, b) => {
         const pa = priority.indexOf(a);
@@ -877,14 +878,16 @@
         downDistEl.textContent = g.odds?.details ? `${g.odds.details}${confLine ? ' · ' + confLine : ''}` : (confLine || g.status.detail || 'Scheduled');
       }
     } else {
+      const bowlNote = (state.sport === 'ncaaf' && g.week && !/^Week\s+\d+/i.test(g.week)) ? g.week : '';
       if (isLive && sit?.downDistanceText) {
         downDistEl.textContent = sit.downDistanceText;
       } else if (isLive && g.status.isHalftime) {
         downDistEl.textContent = 'HALFTIME';
       } else if (g.status.state === 'post') {
-        downDistEl.textContent = `${away.shortDisplayName} at ${home.shortDisplayName}`;
+        downDistEl.textContent = bowlNote || `${away.shortDisplayName} at ${home.shortDisplayName}`;
       } else {
-        downDistEl.textContent = g.odds?.details ? `${g.status.shortDetail} · ${g.odds.details}` : (g.status.detail || 'Scheduled');
+        const preParts = [bowlNote, g.odds?.details || (!bowlNote ? (g.status.detail || 'Scheduled') : '')].filter(Boolean);
+        downDistEl.textContent = preParts.join(' · ') || g.status.detail || 'Scheduled';
       }
     }
 

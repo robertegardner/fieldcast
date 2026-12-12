@@ -82,6 +82,7 @@ public class EspnMultiSportService {
     private static String leagueUrl(String sport) {
         switch (sport) {
             case "nfl": return ESPN_ROOT + "/football/nfl";
+            case "ncaaf": return ESPN_ROOT + "/football/college-football";
             case "mlb": return ESPN_ROOT + "/baseball/mlb";
             case "ncaam": return ESPN_ROOT + "/basketball/mens-college-basketball";
             case "ncaaw": return ESPN_ROOT + "/basketball/womens-college-basketball";
@@ -91,13 +92,13 @@ public class EspnMultiSportService {
     }
 
     private static String sportType(String sport) {
-        if ("nfl".equals(sport)) return "football";
+        if ("nfl".equals(sport) || "ncaaf".equals(sport)) return "football";
         if ("mlb".equals(sport)) return "baseball";
         return "basketball";
     }
 
     private static boolean isCollege(String sport) {
-        return "ncaam".equals(sport) || "ncaaw".equals(sport);
+        return "ncaaf".equals(sport) || "ncaam".equals(sport) || "ncaaw".equals(sport);
     }
 
     private static String shortenConf(String name, String abbr) {

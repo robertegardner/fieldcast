@@ -26,9 +26,39 @@ import java.util.concurrent.ConcurrentHashMap;
  * Mirrors server/adapters/nfl.js 1-to-1 so the FieldCast UI runs completely standalone on Chromebook.
  */
 public class EspnNflService {
-    private static final String ESPN_BASE = "https://site.api.espn.com/apis/site/v2/sports/football/nfl";
+    public static final String ESPN_NFL_BASE = "https://site.api.espn.com/apis/site/v2/sports/football/nfl";
+    public static final String ESPN_NCAAF_BASE = "https://site.api.espn.com/apis/site/v2/sports/football/college-football";
     private static final long SCOREBOARD_TTL_MS = 5000L;
     private static final long SUMMARY_TTL_MS = 4000L;
+
+    private static final Map<String, String> CFB_CONF_IDS = new HashMap<>();
+    static {
+        CFB_CONF_IDS.put("1", "ACC");
+        CFB_CONF_IDS.put("4", "Big 12");
+        CFB_CONF_IDS.put("5", "Big Ten");
+        CFB_CONF_IDS.put("8", "SEC");
+        CFB_CONF_IDS.put("9", "Pac-12");
+        CFB_CONF_IDS.put("12", "CUSA");
+        CFB_CONF_IDS.put("15", "MAC");
+        CFB_CONF_IDS.put("17", "MWC");
+        CFB_CONF_IDS.put("18", "FBS Indep.");
+        CFB_CONF_IDS.put("37", "Sun Belt");
+        CFB_CONF_IDS.put("151", "American");
+    }
+
+    private final String sportId;
+    private final String espnBase;
+    private final boolean isCollege;
+
+    public EspnNflService() {
+        this("nfl", ESPN_NFL_BASE);
+    }
+
+    public EspnNflService(String sportId, String espnBase) {
+        this.sportId = sportId;
+        this.espnBase = espnBase;
+        this.isCollege = "ncaaf".equals(sportId);
+    }
 
     private static class CacheEntry {
         final JSONObject data;
@@ -120,6 +150,11 @@ public class EspnNflService {
             }
         }
 
+        int rankNum = comp != null && comp.optJSONObject("curatedRank") != null
+            ? comp.optJSONObject("curatedRank").optInt("current", 99) : 99;
+        String confId = t.optString("conferenceId", "");
+        String confName = CFB_CONF_IDS.getOrDefault(confId, "");
+
         JSONObject out = new JSONObject();
         out.put("id", comp != null ? comp.optString("id", t.optString("id", "")) : "");
         out.put("name", t.optString("name", t.optString("shortDisplayName", t.optString("abbreviation", ""))));
@@ -132,6 +167,8 @@ public class EspnNflService {
         out.put("logo", logo);
         out.put("score", parseIntSafe(comp != null ? comp.optString("score", "0") : "0", 0));
         out.put("record", record);
+        out.put("rank", (rankNum >= 1 && rankNum <= 25) ? rankNum : JSONObject.NULL);
+        out.put("conference", confName);
         out.put("linescores", parseLinescores(comp != null ? comp.optJSONArray("linescores") : null));
         out.put("timeouts", timeouts);
         out.put("winner", comp != null && comp.optBoolean("winner", false));
@@ -266,7 +303,7 @@ public class EspnNflService {
         return out;
     }
 
-    private static JSONObject normalizeScoreboardEvent(JSONObject ev, String weekLabel) throws JSONException {
+    private JSONObject normalizeScoreboardEvent(JSONObject ev, String weekLabel) throws JSONException {
         JSONArray comps = ev.optJSONArray("competitions");
         JSONObject comp = (comps != null && comps.length() > 0) ? comps.optJSONObject(0) : new JSONObject();
         JSONArray competitors = comp.optJSONArray("competitors");
@@ -342,14 +379,37 @@ public class EspnNflService {
             situation.put("lastPlayText", lastTxt);
         }
 
+        JSONArray confs = new JSONArray();
+        Set<String> confSet = new LinkedHashSet<>();
+        String awayConf = away.optString("conference", "");
+        String homeConf = home.optString("conference", "");
+        if (!awayConf.isEmpty()) confSet.add(awayConf);
+        if (!homeConf.isEmpty()) confSet.add(homeConf);
+        for (String c : confSet) confs.put(c);
+
+        int aRank = away.isNull("rank") ? 99 : away.optInt("rank", 99);
+        int hRank = home.isNull("rank") ? 99 : home.optInt("rank", 99);
+        int topRank = Math.min(aRank, hRank);
+        boolean isRanked = topRank <= 25;
+
+        String noteHeadline = "";
+        JSONArray notesArr = comp.optJSONArray("notes");
+        if (notesArr != null && notesArr.length() > 0 && notesArr.optJSONObject(0) != null) {
+            noteHeadline = notesArr.optJSONObject(0).optString("headline", "");
+        }
+
         JSONObject game = new JSONObject();
         game.put("id", ev.optString("id", ""));
-        game.put("sport", "nfl");
+        game.put("sport", sportId);
+        game.put("sportType", "football");
         game.put("isDemo", false);
         game.put("shortName", ev.optString("shortName", away.optString("abbreviation") + " @ " + home.optString("abbreviation")));
         game.put("name", ev.optString("name", ""));
         game.put("date", ev.optString("date", ""));
-        game.put("week", weekLabel);
+        game.put("week", !noteHeadline.isEmpty() ? noteHeadline : weekLabel);
+        game.put("conferences", confs);
+        game.put("isRanked", isRanked);
+        game.put("topRank", isRanked ? topRank : JSONObject.NULL);
         game.put("status", status);
         game.put("away", away);
         game.put("home", home);
@@ -394,9 +454,16 @@ public class EspnNflService {
             return scoreboardCache.data;
         }
 
-        String url = (dates != null && !dates.isEmpty())
-            ? ESPN_BASE + "/scoreboard?dates=" + URLEncoder.encode(dates, "UTF-8")
-            : ESPN_BASE + "/scoreboard";
+        String url;
+        if (isCollege) {
+            url = (dates != null && !dates.isEmpty())
+                ? espnBase + "/scoreboard?groups=80&limit=300&dates=" + URLEncoder.encode(dates, "UTF-8")
+                : espnBase + "/scoreboard?groups=80&limit=300";
+        } else {
+            url = (dates != null && !dates.isEmpty())
+                ? espnBase + "/scoreboard?dates=" + URLEncoder.encode(dates, "UTF-8")
+                : espnBase + "/scoreboard";
+        }
 
         try {
             JSONObject raw = new JSONObject(fetchUrl(url));
@@ -405,13 +472,32 @@ public class EspnNflService {
             JSONObject seasonObj = raw.optJSONObject("season");
             String seasonYear = seasonObj != null ? String.valueOf(seasonObj.optInt("year", 2026)) : "";
 
+            List<JSONObject> rawEvents = new ArrayList<>();
+            Set<String> seenIds = new LinkedHashSet<>();
             JSONArray events = raw.optJSONArray("events");
-            List<JSONObject> list = new ArrayList<>();
             if (events != null) {
                 for (int i = 0; i < events.length(); i++) {
                     JSONObject ev = events.optJSONObject(i);
-                    if (ev != null) list.add(normalizeScoreboardEvent(ev, weekLabel));
+                    if (ev != null && seenIds.add(ev.optString("id", ""))) rawEvents.add(ev);
                 }
+            }
+            if (isCollege && (dates == null || dates.isEmpty()) && rawEvents.size() < 10) {
+                try {
+                    JSONObject bowls = new JSONObject(fetchUrl(espnBase + "/scoreboard?groups=80&seasontype=3&limit=100"));
+                    JSONArray bEvents = bowls.optJSONArray("events");
+                    if (bEvents != null && bEvents.length() > 0) {
+                        for (int i = 0; i < bEvents.length(); i++) {
+                            JSONObject ev = bEvents.optJSONObject(i);
+                            if (ev != null && seenIds.add(ev.optString("id", ""))) rawEvents.add(ev);
+                        }
+                        weekLabel = weekLabel.isEmpty() ? "Bowls & CFP" : (weekLabel + " + Bowls & CFP");
+                    }
+                } catch (Exception ignored) {}
+            }
+
+            List<JSONObject> list = new ArrayList<>();
+            for (JSONObject ev : rawEvents) {
+                list.add(normalizeScoreboardEvent(ev, weekLabel));
             }
 
             Collections.sort(list, new Comparator<JSONObject>() {
@@ -439,7 +525,7 @@ public class EspnNflService {
             for (JSONObject g : list) sorted.put(g);
 
             JSONObject result = new JSONObject();
-            result.put("sport", "nfl");
+            result.put("sport", sportId);
             result.put("mode", "live");
             result.put("season", seasonYear);
             result.put("week", weekLabel);
@@ -468,7 +554,7 @@ public class EspnNflService {
         }
 
         try {
-            JSONObject raw = new JSONObject(fetchUrl(ESPN_BASE + "/summary?event=" + URLEncoder.encode(eventId, "UTF-8")));
+            JSONObject raw = new JSONObject(fetchUrl(espnBase + "/summary?event=" + URLEncoder.encode(eventId, "UTF-8")));
             JSONObject sb = null;
             try { sb = getScoreboard("live", null); } catch (Exception ignored) {}
 
@@ -546,7 +632,8 @@ public class EspnNflService {
                 JSONObject stType = st != null ? st.optJSONObject("type") : new JSONObject();
                 game = new JSONObject();
                 game.put("id", eventId);
-                game.put("sport", "nfl");
+                game.put("sport", sportId);
+                game.put("sportType", "football");
                 game.put("shortName", away.optString("abbreviation") + " @ " + home.optString("abbreviation"));
                 game.put("away", away);
                 game.put("home", home);

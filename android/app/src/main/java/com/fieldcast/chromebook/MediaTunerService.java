@@ -54,6 +54,7 @@ public class MediaTunerService {
         cfg.put("googleTv", new JSONObject().put("host", "").put("captureChannel", JSONObject.NULL));
         cfg.put("favorites", new JSONObject()
             .put("nfl", new JSONArray())
+            .put("ncaaf", new JSONArray())
             .put("mlb", new JSONArray())
             .put("ncaam", new JSONArray())
             .put("ncaaw", new JSONArray())

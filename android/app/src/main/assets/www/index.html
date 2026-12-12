@@ -4,11 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FieldCast — Live Sports Broadcast & Homelab Tuner Studio</title>
-  <meta name="description" content="Real-time graphical NFL, NCAA Basketball, and NBA tracker with favorite teams, smart game discovery, and local Plex, Jellyfin, HDHomeRun, and live audio/radio sync." />
+  <meta name="description" content="Real-time graphical NFL, NCAA Football, MLB, NCAA Basketball, and NBA tracker with favorite teams, smart game discovery, and local Plex, Jellyfin, HDHomeRun, and live audio/radio sync." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/styles.css?v=1.9.0" />
+  <link rel="stylesheet" href="/css/styles.css?v=1.10.0" />
 </head>
 <body class="layout-gamecast">
   <!-- TOP CONTROL HEADER -->
@@ -25,7 +25,7 @@
         <div class="brand-text">
           <div class="brand-title-row">
             <h1 class="brand-title">FIELDCAST</h1>
-            <span class="version-pill" id="appVersionBadge" title="FieldCast version">v1.9.0</span>
+            <span class="version-pill" id="appVersionBadge" title="FieldCast version">v1.10.0</span>
           </div>
           <span class="brand-sub" id="weekLabel">NFL LIVE</span>
         </div>
@@ -33,6 +33,7 @@
 
       <div class="sport-selector" role="group" aria-label="Sport">
         <button class="sport-btn active" data-sport="nfl" id="sportNflBtn">NFL</button>
+        <button class="sport-btn" data-sport="ncaaf" id="sportNcaafBtn" title="NCAA Football (FBS, FCS &amp; Bowls)">NCAAF</button>
         <button class="sport-btn" data-sport="mlb" id="sportMlbBtn" title="MLB Baseball">MLB</button>
         <button class="sport-btn" data-sport="ncaam" id="sportNcaamBtn" title="NCAA Men's Basketball (All D1)">NCAAM</button>
         <button class="sport-btn" data-sport="ncaaw" id="sportNcaawBtn" title="NCAA Women's Basketball (All D1)">NCAAW</button>
@@ -450,7 +451,7 @@
       <div class="modal-header">
         <div>
           <h2 id="favoritesModalTitle">★ Favorite Teams</h2>
-          <p class="modal-sub">Star your favorite teams across NFL, MLB, NCAA Basketball, and NBA. Their games pin automatically to the front and sync to your lab server.</p>
+          <p class="modal-sub">Star your favorite teams across NFL, NCAA Football, MLB, NCAA Basketball, and NBA. Their games pin automatically to the front and sync to your lab server.</p>
         </div>
         <button class="icon-btn icon-only" id="closeFavoritesBtn" aria-label="Close favorite teams">✕</button>
       </div>
@@ -458,6 +459,7 @@
       <div class="fav-sport-tabs" role="tablist">
         <button class="fav-sport-tab active" data-fav-sport="ncaam">NCAA Men's (D1)</button>
         <button class="fav-sport-tab" data-fav-sport="ncaaw">NCAA Women's (D1)</button>
+        <button class="fav-sport-tab" data-fav-sport="ncaaf">NCAA Football</button>
         <button class="fav-sport-tab" data-fav-sport="nfl">NFL</button>
         <button class="fav-sport-tab" data-fav-sport="mlb">MLB</button>
         <button class="fav-sport-tab" data-fav-sport="nba">NBA</button>
@@ -466,7 +468,7 @@
       <div class="fav-selected-strip" id="favSelectedStrip"></div>
 
       <div class="finder-controls-bar">
-        <input type="search" id="favTeamSearchInput" class="finder-search" placeholder="Search 360+ schools & teams (e.g. Kansas, Gonzaga, Chiefs, Celtics)..." />
+        <input type="search" id="favTeamSearchInput" class="finder-search" placeholder="Search 360+ schools & teams (e.g. Georgia, Ohio State, Kansas, Chiefs)..." />
         <select id="favTeamConfSelect" class="filter-select" aria-label="Filter teams by conference">
           <option value="all">All Conferences</option>
         </select>
@@ -490,7 +492,7 @@
         <div>
           <h2 id="settingsTitle">Homelab Media &amp; Tuner Connections</h2>
           <p class="modal-sub">Saved locally on the FieldCast server in <code>data/config.json</code>. Credentials stay server-side.</p>
-          <div class="settings-version-tag" id="settingsVersionInfo">FieldCast Web v1.9.0</div>
+          <div class="settings-version-tag" id="settingsVersionInfo">FieldCast Web v1.10.0</div>
         </div>
         <button class="icon-btn icon-only" id="closeSettingsBtn" aria-label="Close settings">✕</button>
       </div>
@@ -733,10 +735,10 @@
   <div class="toast hidden" id="toast"></div>
 
   <script src="/vendor/hls.min.js"></script>
-  <script src="/js/fieldRenderer.js?v=1.9.0"></script>
-  <script src="/js/courtRenderer.js?v=1.9.0"></script>
-  <script src="/js/diamondRenderer.js?v=1.9.0"></script>
-  <script src="/js/mediaController.js?v=1.9.0"></script>
-  <script src="/js/app.js?v=1.9.0"></script>
+  <script src="/js/fieldRenderer.js?v=1.10.0"></script>
+  <script src="/js/courtRenderer.js?v=1.10.0"></script>
+  <script src="/js/diamondRenderer.js?v=1.10.0"></script>
+  <script src="/js/mediaController.js?v=1.10.0"></script>
+  <script src="/js/app.js?v=1.10.0"></script>
 </body>
 </html>
