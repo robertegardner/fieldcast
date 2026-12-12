@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">FieldCast TV</string>
-    <style name="Theme.FieldCastTv" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
-        <item name="android:windowBackground">#070B14</item>
-        <item name="android:colorPrimary">#38BDF8</item>
-        <item name="android:colorAccent">#F5C518</item>
-    </style>
-</resources>

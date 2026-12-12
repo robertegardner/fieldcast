@@ -11,6 +11,7 @@ android/.gradle/
 android/build/
 android/app/build/
 android/tv-helper/build/
+android/tv-display/build/
 android/local.properties
 
 # Logs & OS files

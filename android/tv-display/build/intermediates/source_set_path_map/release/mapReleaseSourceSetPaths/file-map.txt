@@ -1,7 +1,0 @@
-com.fieldcast.tv.tv-display-pngs-0 /mnt/shared/Documents/fieldcast/android/tv-display/build/generated/res/pngs/release
-com.fieldcast.tv.tv-display-resValues-1 /mnt/shared/Documents/fieldcast/android/tv-display/build/generated/res/resValues/release
-com.fieldcast.tv.tv-display-packageReleaseResources-2 /mnt/shared/Documents/fieldcast/android/tv-display/build/intermediates/incremental/release/packageReleaseResources/merged.dir
-com.fieldcast.tv.tv-display-packageReleaseResources-3 /mnt/shared/Documents/fieldcast/android/tv-display/build/intermediates/incremental/release/packageReleaseResources/stripped.dir
-com.fieldcast.tv.tv-display-release-4 /mnt/shared/Documents/fieldcast/android/tv-display/build/intermediates/merged_res/release/mergeReleaseResources
-com.fieldcast.tv.tv-display-main-5 /mnt/shared/Documents/fieldcast/android/tv-display/src/main/res
-com.fieldcast.tv.tv-display-release-6 /mnt/shared/Documents/fieldcast/android/tv-display/src/release/res
