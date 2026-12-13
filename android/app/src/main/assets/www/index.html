@@ -4,11 +4,19 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
   <title>FieldCast — Live Sports Broadcast & Homelab Tuner Studio</title>
-  <meta name="description" content="Real-time graphical NFL, NCAA Football, MLB, NCAA Basketball, and NBA tracker with favorite teams, smart game discovery, and local Plex, Jellyfin, HDHomeRun, and live audio/radio sync." />
+  <meta name="description" content="Real-time graphical NFL, NCAA Football, MLB, NCAA Basketball, NBA, NHL, MLS, and Premier League tracker with favorite teams, smart game discovery, and local Plex, Jellyfin, HDHomeRun, and live audio/radio sync." />
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#090d12" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="FieldCast" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/styles.css?v=1.12.1" />
+  <link rel="stylesheet" href="/css/styles.css?v=1.13.0" />
 </head>
 <body class="layout-gamecast">
   <!-- TOP CONTROL HEADER -->
@@ -25,7 +33,7 @@
         <div class="brand-text">
           <div class="brand-title-row">
             <h1 class="brand-title">FIELDCAST</h1>
-            <span class="version-pill" id="appVersionBadge" title="FieldCast version">v1.12.1</span>
+            <span class="version-pill" id="appVersionBadge" title="FieldCast version">v1.13.0</span>
           </div>
           <span class="brand-sub" id="weekLabel">NFL LIVE</span>
         </div>
@@ -298,7 +306,7 @@
 
             <!-- Video / Audio Viewport -->
             <div class="media-viewport" id="mediaViewport">
-              <video id="mediaVideo" playsinline controls></video>
+              <video id="mediaVideo" playsinline webkit-playsinline controls></video>
               <audio id="mediaAudio"></audio>
 
               <!-- On-Player Google TV Streamer Mini Remote Overlay -->
@@ -536,6 +544,19 @@
             <button class="btn-ghost-sm" id="useStandaloneBtn">Use Built-In Standalone</button>
             <button class="btn-ghost-sm hidden" id="importStandaloneFavsBtn">★ Import Standalone Favorites → Server</button>
           </div>
+        </div>
+
+        <!-- Display Timezone (per-device, auto-follows travel location with US Central fallback) -->
+        <div class="config-section" id="timezoneConfigSection">
+          <div class="config-section-head">
+            <h3>Display Timezone</h3>
+            <span class="broadcast-chip" id="cfgTimezoneActiveBadge">AUTO</span>
+          </div>
+          <p class="modal-sub">Automatically follows your device's location timezone when traveling (defaults to US Central Time if location/timezone is unavailable). Saved per device.</p>
+          <label class="field-label">
+            <span>Game Start Times Timezone</span>
+            <select id="cfgTimezoneSelect"></select>
+          </label>
         </div>
 
         <!-- Jellyfin -->
@@ -836,13 +857,14 @@
   <div class="toast hidden" id="toast"></div>
 
   <script src="/vendor/hls.min.js"></script>
-  <script src="/js/fieldRenderer.js?v=1.12.0"></script>
-  <script src="/js/courtRenderer.js?v=1.12.0"></script>
-  <script src="/js/diamondRenderer.js?v=1.12.0"></script>
-  <script src="/js/rinkRenderer.js?v=1.12.0"></script>
-  <script src="/js/pitchRenderer.js?v=1.12.0"></script>
-  <script src="/js/mediaController.js?v=1.12.0"></script>
-  <script src="/js/app.js?v=1.12.0"></script>
-  <script src="/js/tvRemoteController.js?v=1.12.0"></script>
+  <script src="/js/timeHelper.js?v=1.13.0"></script>
+  <script src="/js/fieldRenderer.js?v=1.13.0"></script>
+  <script src="/js/courtRenderer.js?v=1.13.0"></script>
+  <script src="/js/diamondRenderer.js?v=1.13.0"></script>
+  <script src="/js/rinkRenderer.js?v=1.13.0"></script>
+  <script src="/js/pitchRenderer.js?v=1.13.0"></script>
+  <script src="/js/mediaController.js?v=1.13.0"></script>
+  <script src="/js/app.js?v=1.13.0"></script>
+  <script src="/js/tvRemoteController.js?v=1.13.0"></script>
 </body>
 </html>

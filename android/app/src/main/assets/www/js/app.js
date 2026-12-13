@@ -9,7 +9,7 @@
  */
 
 (function () {
-  const WEB_UI_VERSION = '1.12.1';
+  const WEB_UI_VERSION = '1.13.0';
 
   const COLLEGE_SPORTS = new Set(['ncaaf', 'ncaam', 'ncaaw']);
   const BASKETBALL_SPORTS = new Set(['ncaam', 'ncaaw', 'nba']);
@@ -606,6 +606,7 @@
     const delaySec = window.MediaController.getDataDelaySec();
     const sb = pickDelayedSnapshot(state.scoreboardHistory, delaySec);
     if (sb) {
+      window.FieldCastTime?.localizeScoreboard(sb);
       state.scoreboard = sb;
       renderHeaderWeek(sb);
       updateFilterControlsFromSlate(sb.games || []);
@@ -622,6 +623,7 @@
       const hist = state.summaryHistory.get(state.selectedGameId);
       const sum = pickDelayedSnapshot(hist, delaySec);
       if (sum) {
+        window.FieldCastTime?.localizeSummary(sum);
         state.summary = sum;
         renderGamecast(sum);
       }
@@ -1848,8 +1850,42 @@
 
   // ======================== BOOT ========================
 
+  function initTimezoneControls() {
+    const sel = document.getElementById('cfgTimezoneSelect');
+    const badge = document.getElementById('cfgTimezoneActiveBadge');
+    const T = window.FieldCastTime;
+    if (!sel || !T) return;
+
+    const detected = T.detectDeviceTimeZone();
+    const detectedAbbr = T.getShortZoneAbbr(detected);
+    sel.innerHTML = T.TIMEZONE_OPTIONS.map(opt => {
+      const label = opt.value === 'auto'
+        ? `Auto — Follow Device Location (${detectedAbbr ? detectedAbbr + ' · ' : ''}${detected})`
+        : opt.label;
+      return `<option value="${esc(opt.value)}">${esc(label)}</option>`;
+    }).join('');
+
+    const syncUi = () => {
+      sel.value = T.getStoredPreference();
+      if (badge) badge.textContent = T.getSummaryLabel().toUpperCase();
+    };
+    syncUi();
+
+    sel.addEventListener('change', () => {
+      T.setPreference(sel.value);
+      syncUi();
+      showToast(`Game times set to ${T.getSummaryLabel()}`);
+    });
+
+    T.onChange(() => {
+      syncUi();
+      applyDelayedRender();
+    });
+  }
+
   async function boot() {
     initVersionMark();
+    initTimezoneControls();
     window.MediaController.init({
       onSyncChange: () => applyDelayedRender(),
       onChannelsUpdated: () => {

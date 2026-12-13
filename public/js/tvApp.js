@@ -378,6 +378,7 @@
       const res = await fetch(`/api/sports/${encodeURIComponent(state.sport)}/scoreboard?mode=${state.mode}`);
       if (!res.ok) return;
       const data = await res.json();
+      window.FieldCastTime?.localizeScoreboard(data);
       state.games = sortGames(data.games || []);
 
       if (state.games.length) {
@@ -432,6 +433,7 @@
   function renderBufferedGame() {
     const summary = getDelayedSummary();
     if (!summary || !summary.game) return;
+    window.FieldCastTime?.localizeSummary(summary);
     state.activeGameSummary = summary;
     state.gameLabel = formatGameShortLabel(summary.game);
     if (state.layout === 'stage' || state.layout === 'split') {
@@ -818,6 +820,9 @@
     $('tvCtrlDelayBtn').textContent = `Delay +5s (${state.syncDelaySec}s)`;
     $('tvCtrlCycleBtn').textContent = `Auto-Cycle: ${state.autoCycle.enabled ? 'ON (' + state.autoCycle.intervalSec + 's)' : 'OFF'}`;
     $('tvCtrlMuteBtn').textContent = `Audio: ${state.muted ? 'MUTED' : 'ON'}`;
+    if ($('tvCtrlTzBtn') && window.FieldCastTime) {
+      $('tvCtrlTzBtn').textContent = `🕒 TZ: ${window.FieldCastTime.getSummaryLabel()}`;
+    }
 
     renderDrawerGames();
     renderDrawerChannels();
@@ -945,6 +950,15 @@
       updateSlotAudioAndLabels();
       scheduleReportState();
       renderDrawerState();
+    } else if (action === 'cycleTimezone') {
+      if (window.FieldCastTime) {
+        window.FieldCastTime.cyclePreference();
+        state.games.forEach(g => window.FieldCastTime.localizeGame(g));
+        renderCurrentView();
+        if (state.activeGameSummary) renderBufferedGame();
+        renderDrawerState();
+        showToast(`🕒 Timezone: ${window.FieldCastTime.getSummaryLabel()}`);
+      }
     } else if (action === 'openSetup') {
       if (window.FieldCastTv && typeof window.FieldCastTv.openSetup === 'function') {
         window.FieldCastTv.openSetup();
