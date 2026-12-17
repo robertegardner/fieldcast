@@ -2,24 +2,47 @@ plugins {
     id 'com.android.application'
 }
 
+def keystoreProps = new Properties()
+def keystorePropsFile = rootProject.file('keystore.properties')
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.withInputStream { keystoreProps.load(it) }
+}
+def releaseStoreFilePath = System.getenv('FIELDCAST_KEYSTORE_PATH') ?: keystoreProps.getProperty('storeFile')
+def releaseStorePassword = System.getenv('FIELDCAST_KEYSTORE_PASSWORD') ?: keystoreProps.getProperty('storePassword')
+def releaseKeyAlias = System.getenv('FIELDCAST_KEY_ALIAS') ?: keystoreProps.getProperty('keyAlias')
+def releaseKeyPassword = System.getenv('FIELDCAST_KEY_PASSWORD') ?: keystoreProps.getProperty('keyPassword')
+def hasReleaseKeystore = releaseStoreFilePath && file(releaseStoreFilePath).exists() && releaseStorePassword && releaseKeyAlias && releaseKeyPassword
+
 android {
     namespace 'com.fieldcast.chromebook'
     compileSdk 35
     buildToolsVersion '35.0.0'
 
     defaultConfig {
-        applicationId 'com.fieldcast.chromebook'
+        applicationId project.findProperty('playAppId') ?: 'com.fieldcast.chromebook'
         minSdk 26
         targetSdk 35
         versionCode 24
         versionName '1.13.0'
     }
 
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            release {
+                storeFile file(releaseStoreFilePath)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled false
-            // Signed with debug keystore by default so release APK is immediately ADB-sideloadable on Chromebook
-            signingConfig signingConfigs.debug
+            // Uses Play Store release upload keystore when android/keystore.properties (or env vars) is present;
+            // falls back to debug keystore for local ADB sideloading on fresh clones.
+            signingConfig hasReleaseKeystore ? signingConfigs.release : signingConfigs.debug
         }
         debug {
             applicationIdSuffix '.debug'
@@ -45,5 +68,5 @@ tasks.register('syncWebAssets', Copy) {
 preBuild.dependsOn syncWebAssets
 
 dependencies {
-    // Pure Android SDK framework — zero bloat, fast build, compact Chromebook APK
+    // Pure Android SDK framework — zero bloat, fast build, compact Mobile/Tablet/Chromebook bundle
 }

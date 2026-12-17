@@ -6,13 +6,17 @@ node_modules/
 data/*
 !data/.gitkeep
 
-# Android / Gradle build outputs & local SDK path
+# Android / Gradle build outputs, signing keys & local SDK path
 android/.gradle/
 android/build/
 android/app/build/
 android/tv-helper/build/
 android/tv-display/build/
 android/local.properties
+android/keystore.properties
+*.jks
+*.keystore
+*.p12
 
 # Logs & OS files
 *.log
