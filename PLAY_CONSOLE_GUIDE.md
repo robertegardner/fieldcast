@@ -6,12 +6,12 @@ This guide walks through uploading **FieldCast** (`com.fieldcast.chromebook`) an
 
 ## 1. Ready-to-Upload Release Bundles & Assets (`v1.13.0`)
 
-All release bundles below are signed with a persistent RSA-2048 release upload key (never debug-signed) and target **Android 15 (`targetSdk 35`)**:
+All release bundles below are signed with a persistent RSA-2048 release upload key (never debug-signed) and target **Android 16 (`targetSdk 36`)**:
 
 | App | Package ID (`applicationId`) | Version | Signed Bundle (`.aab`) |
 |---|---|---|---|
-| **FieldCast** (Phone / Fold / Tablet / Chromebook) | `com.fieldcast.chromebook` | `1.13.0` (`versionCode 24`) | `dist/fieldcast-app-v1.13.0.aab` |
-| **FieldCast TV** (Google TV Streamer / Android TV) | `com.fieldcast.tv` | `1.13.0` (`versionCode 3`) | `dist/fieldcast-tv-v1.13.0.aab` |
+| **FieldCast** (Phone / Fold / Tablet / Chromebook) | `com.fieldcast.chromebook` | `1.13.0` (`versionCode 25`) | `dist/fieldcast-app-v1.13.0.aab` |
+| **FieldCast TV** (Google TV Streamer / Android TV) | `com.fieldcast.tv` | `1.13.0` (`versionCode 4`) | `dist/fieldcast-tv-v1.13.0.aab` |
 
 ### Store Graphic Assets (`store-assets/`)
 - **App Icon (512×512 PNG):** `store-assets/icon-512.png` (and `store-assets/tv-icon-512.png` for TV)
@@ -35,7 +35,7 @@ All release bundles below are signed with a persistent RSA-2048 release upload k
    - Click **Create new release**.
    - Keep **Play App Signing** enabled (default — Google manages your production signing key).
    - Upload **`dist/fieldcast-app-v1.13.0.aab`**.
-   - **Release name:** `1.13.0 (24)`
+   - **Release name:** `1.13.0 (25)`
    - **Release notes:**
      ```text
      v1.13.0: Live multi-sport tracker (NFL, NCAAF, MLB, NCAAM, NCAAW, NBA, NHL, MLS, EPL) with broadcast SVG fields/courts/rinks/pitches, responsive Phone & Pixel Fold layouts, automatic timezone localization, favorite teams sync, and local tuner/TV remote integration.
@@ -63,7 +63,7 @@ All release bundles below are signed with a persistent RSA-2048 release upload k
 3. Go to **Test and release → Testing → Internal testing**:
    - Click **Create new release**.
    - Upload **`dist/fieldcast-tv-v1.13.0.aab`**.
-   - **Release name:** `1.13.0 (3)`
+   - **Release name:** `1.13.0 (4)`
    - **Release notes:**
      ```text
      v1.13.0: 10-foot living room FieldCast TV app for Google TV Streamer with D-pad navigation, live broadcast fields/courts/rinks, simulcast multi-view, timezone support, and multi-TV remote control.

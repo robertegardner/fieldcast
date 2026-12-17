@@ -15,14 +15,14 @@ def hasReleaseKeystore = releaseStoreFilePath && file(releaseStoreFilePath).exis
 
 android {
     namespace 'com.fieldcast.chromebook'
-    compileSdk 35
+    compileSdk 36
     buildToolsVersion '35.0.0'
 
     defaultConfig {
         applicationId project.findProperty('playAppId') ?: 'com.fieldcast.chromebook'
         minSdk 26
-        targetSdk 35
-        versionCode 24
+        targetSdk 36
+        versionCode 25
         versionName '1.13.0'
     }
 
